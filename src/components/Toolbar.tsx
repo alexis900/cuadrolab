@@ -3,13 +3,14 @@ import {
   Activity,
   Download,
   FileText,
+  Gauge,
   Grid,
   Hierarchy,
   LayoutDashboard,
   Printer,
 } from './IconMCP';
 
-export type ViewId = 'design' | 'schematic' | 'simulation' | 'report';
+export type ViewId = 'design' | 'schematic' | 'loads' | 'simulation' | 'report';
 
 interface ToolbarProps {
   activeView: ViewId;
@@ -22,6 +23,7 @@ interface ToolbarProps {
 const VIEWS: Array<{ id: ViewId; icon: typeof LayoutDashboard }> = [
   { id: 'design', icon: LayoutDashboard },
   { id: 'schematic', icon: Hierarchy },
+  { id: 'loads', icon: Gauge },
   { id: 'simulation', icon: Activity },
   { id: 'report', icon: FileText },
 ];

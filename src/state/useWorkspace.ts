@@ -27,6 +27,13 @@ import {
   type SimulationAction,
   type SimulationResult,
 } from '../domain/simulation';
+import {
+  applyLoadPreset as applyLoadPresetOp,
+  plugTypicalLoad as plugTypicalLoadOp,
+  setLoadConnected as setLoadConnectedOp,
+  setSimulatedPower as setSimulatedPowerOp,
+  type LoadPreset,
+} from '../domain/loadSimulator';
 import { createProjectFromTemplate } from '../domain/templates';
 import type {
   Device,
@@ -84,6 +91,10 @@ export interface WorkspaceApi {
   setCircuitRcd: (mcbId: string, rcdId: string | null) => OperationResult;
   simulate: (action: SimulationAction) => SimulationResult;
   clearSimEvents: () => void;
+  setSimulatedPower: (mcbId: string, power: number) => void;
+  setLoadConnected: (mcbId: string, connected: boolean) => void;
+  plugTypicalLoad: (mcbId: string, watts: number) => void;
+  applyLoadPreset: (preset: LoadPreset) => void;
 }
 
 export function useWorkspace(): WorkspaceApi {
@@ -327,6 +338,34 @@ export function useWorkspace(): WorkspaceApi {
     [workspace, replaceProject],
   );
 
+  const setSimulatedPower = useCallback(
+    (mcbId: string, power: number) => {
+      updateActive((project) => setSimulatedPowerOp(project, mcbId, power));
+    },
+    [updateActive],
+  );
+
+  const setLoadConnected = useCallback(
+    (mcbId: string, connected: boolean) => {
+      updateActive((project) => setLoadConnectedOp(project, mcbId, connected));
+    },
+    [updateActive],
+  );
+
+  const plugTypicalLoad = useCallback(
+    (mcbId: string, watts: number) => {
+      updateActive((project) => plugTypicalLoadOp(project, mcbId, watts));
+    },
+    [updateActive],
+  );
+
+  const applyLoadPreset = useCallback(
+    (preset: LoadPreset) => {
+      updateActive((project) => applyLoadPresetOp(project, preset));
+    },
+    [updateActive],
+  );
+
   return {
     projects: workspace.projects,
     activeProject,
@@ -349,5 +388,9 @@ export function useWorkspace(): WorkspaceApi {
     setCircuitRcd,
     simulate,
     clearSimEvents,
+    setSimulatedPower,
+    setLoadConnected,
+    plugTypicalLoad,
+    applyLoadPreset,
   };
 }

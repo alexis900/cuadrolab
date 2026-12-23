@@ -18,6 +18,7 @@ import { HelpModal } from './components/HelpModal';
 import { Activity } from './components/IconMCP';
 import { Inspector, type InspectorTab } from './components/Inspector';
 import { Library } from './components/Library';
+import { LoadSimulatorView } from './components/LoadSimulatorView';
 import { ReportView } from './components/ReportView';
 import { SimulationPanel } from './components/SimulationPanel';
 import { StatusBar } from './components/StatusBar';
@@ -343,6 +344,17 @@ export default function App() {
 
           {activeView === 'schematic' ? (
             <UnifilarView project={project} onGoToDesign={() => setActiveView('design')} />
+          ) : null}
+
+          {activeView === 'loads' ? (
+            <LoadSimulatorView
+              project={project}
+              onSetSimulatedPower={workspace.setSimulatedPower}
+              onSetLoadConnected={workspace.setLoadConnected}
+              onPlugTypicalLoad={workspace.plugTypicalLoad}
+              onApplyPreset={workspace.applyLoadPreset}
+              onGoToDesign={() => setActiveView('design')}
+            />
           ) : null}
 
           {activeView === 'simulation' ? (

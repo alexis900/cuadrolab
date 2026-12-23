@@ -186,6 +186,53 @@ describe('CuadroLab application', () => {
     );
   });
 
+  it('simulates loads and lets a water heater overload the lighting circuit', async () => {
+    const { user } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+
+    await user.click(screen.getByRole('tab', { name: 'Cargas' }));
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Simulador de cargas' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Carga admisible')).toBeInTheDocument();
+    expect(screen.getByText('9 de 9 circuitos con carga')).toBeInTheDocument();
+    expect(screen.getByText('9200 W')).toBeInTheDocument();
+
+    // "Plug" a 2,000 W water heater into C1 (lighting, 10 A PIA, 400 W design).
+    fireEvent.change(screen.getByLabelText('Enchufar una carga típica a C1 · Alumbrado'), {
+      target: { value: 'waterHeater' },
+    });
+
+    expect(await screen.findByText('Sobrecarga detectada')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'La demanda simulada (48,7 A) supera el IGA de 40 A.',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('PIAs por encima de su calibre: C1.');
+    expect(screen.getByText('2400 W')).toBeInTheDocument();
+    expect(screen.getByText('10,43 A')).toBeInTheDocument();
+    expect(screen.getByText('104 %')).toBeInTheDocument();
+    expect(screen.getAllByText('Sobrecarga').length).toBeGreaterThan(0);
+
+    // Unplugging C1 resolves the overload: 38.3 A remain below the 40 A IGA.
+    fireEvent.click(screen.getByRole('switch', { name: 'Conectar o desconectar C1 · Alumbrado' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByText('Carga admisible')).toBeInTheDocument();
+    expect(screen.getByText('8 de 9 circuitos con carga')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Punta 125 %' }));
+    expect(await screen.findByText('Sobrecarga detectada')).toBeInTheDocument();
+    expect(screen.getByText('Sobrecarga')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Apagar todo' }));
+    expect(screen.getByText('0 de 9 circuitos con carga')).toBeInTheDocument();
+    expect(screen.getByText('Carga admisible')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Nominal 100 %' }));
+    expect(screen.getByText('9 de 9 circuitos con carga')).toBeInTheDocument();
+    expect(screen.getByText('9200 W')).toBeInTheDocument();
+  });
+
   it('renders the single-line diagram and the report', async () => {
     const { user } = renderApp();
     await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });

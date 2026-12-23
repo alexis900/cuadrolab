@@ -195,6 +195,10 @@ function buildProject(seed: ProjectSeed, now: Date): Project {
       loadFactor: 1,
       switches: switchesFor(seed.devices),
     },
+    loadSimulation: {
+      powers: {},
+      connected: {},
+    },
   };
 }
 

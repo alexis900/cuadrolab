@@ -94,6 +94,17 @@ export interface ProjectSimulation {
   switches: Record<string, SwitchState>;
 }
 
+/**
+ * Load-simulator scenario stored per project. Missing entries fall back to the
+ * circuit design power and to "connected".
+ */
+export interface LoadSimulationState {
+  /** Simulated power in watts per MCB id. */
+  powers: Record<string, number>;
+  /** Whether each circuit load is plugged in. */
+  connected: Record<string, boolean>;
+}
+
 export interface Project {
   schemaVersion: 1;
   id: string;
@@ -112,6 +123,7 @@ export interface Project {
   room: LocationRoom;
   devices: Device[];
   simulation: ProjectSimulation;
+  loadSimulation: LoadSimulationState;
 }
 
 export type ProjectSettingsPatch = Partial<

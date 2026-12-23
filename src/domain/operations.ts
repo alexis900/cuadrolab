@@ -358,11 +358,17 @@ export function removeDevice(project: Project, deviceId: string): OperationResul
   const switches: Record<string, SwitchState> = { ...project.simulation.switches };
   delete switches[deviceId];
 
+  const loadPowers = { ...project.loadSimulation.powers };
+  const loadConnected = { ...project.loadSimulation.connected };
+  delete loadPowers[deviceId];
+  delete loadConnected[deviceId];
+
   return {
     ok: true,
     project: touch(project, {
       devices,
       simulation: { ...project.simulation, switches },
+      loadSimulation: { powers: loadPowers, connected: loadConnected },
     }),
   };
 }
@@ -436,6 +442,15 @@ export function duplicateProject(project: Project, newName: string, now = new Da
     devices.map((device) => [device.id, 'on' as SwitchState]),
   );
 
+  const remap = <T,>(source: Record<string, T>): Record<string, T> => {
+    const result: Record<string, T> = {};
+    for (const [oldId, value] of Object.entries(source)) {
+      const newId = idMap.get(oldId);
+      if (newId) result[newId] = value;
+    }
+    return result;
+  };
+
   return {
     ...project,
     id: createId('prj'),
@@ -445,5 +460,9 @@ export function duplicateProject(project: Project, newName: string, now = new Da
     updatedAt: iso,
     devices,
     simulation: { loadFactor: 1, switches },
+    loadSimulation: {
+      powers: remap(project.loadSimulation.powers),
+      connected: remap(project.loadSimulation.connected),
+    },
   };
 }

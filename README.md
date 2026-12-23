@@ -26,6 +26,12 @@ interfaz completamente internacionalizada (ES/EN).
 - **Vista unifilar** en SVG generada automáticamente, con bloques de IGA,
   diferenciales, PIAs, DPS, contactores y cargas; los circuitos sin diferencial
   se destacan con línea discontinua.
+- **Simulador de cargas**: conecta/desconecta circuitos, ajusta la potencia
+  simulada de cada PIA, aplica escenarios (nominal, punta 125 %, solo alumbrado,
+  apagado) y enchufa cargas típicas (termo, horno, lavadora, aire…). Calcula en
+  vivo potencia simultánea, intensidad total, margen y carga del IGA, uso de cada
+  PIA y carga por diferencial, con avisos de sobrecarga. El escenario se guarda
+  por proyecto y no altera el prototipo ni las comprobaciones REBT.
 - **Simulación**: maniobra de IGA, diferenciales, PIAs y contactor; factor de
   carga del 50 % al 150 %; disparo por sobrecarga de PIAs y del IGA; registro de
   disparos y restablecimiento.
@@ -50,7 +56,7 @@ El workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publica
 `dist/` en GitHub Pages en cada push a `main`:
 
 1. Instala con Node.js 24 (`npm ci`).
-2. Ejecuta `npm run check` (tipos, ESLint, 63 tests y build).
+2. Ejecuta `npm run check` (tipos, ESLint, 74 tests y build).
 3. Sube el artefacto de Pages y lo despliega con las acciones oficiales.
 
 Vite usa `base: './'`, por lo que los assets son relativos y funcionan tanto en
@@ -59,8 +65,8 @@ la raíz como en `https://alexis900.github.io/cuadrolab/`.
 ## Stack
 
 - React 19 + TypeScript 5.9 + Vite 8
-- Vitest + Testing Library (61 tests unitarios y de componentes)
-- Playwright + Chromium (10 tests end-to-end)
+- Vitest + Testing Library (74 tests unitarios y de componentes)
+- Playwright + Chromium (11 tests end-to-end)
 - ESLint 10 + typescript-eslint
 - Fuentes locales con `@fontsource` (Space Grotesk e IBM Plex Mono)
 

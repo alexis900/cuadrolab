@@ -19,6 +19,7 @@ import type {
   IkRating,
   InstallationType,
   IpRating,
+  LoadSimulationState,
   LocationRoom,
   McbDevice,
   Project,
@@ -266,6 +267,24 @@ function sanitizeSwitches(
   );
 }
 
+function sanitizeLoadSimulation(raw: unknown, devices: Device[]): LoadSimulationState {
+  const source = isRecord(raw) ? raw : {};
+  const rawPowers = isRecord(source.powers) ? source.powers : {};
+  const rawConnected = isRecord(source.connected) ? source.connected : {};
+  const powers: Record<string, number> = {};
+  const connected: Record<string, boolean> = {};
+
+  for (const device of devices) {
+    if (device.type !== 'mcb') continue;
+    const power = finiteNumber(rawPowers[device.id], 0, 60_000);
+    if (power !== null) powers[device.id] = Math.round(power);
+    const state = rawConnected[device.id];
+    if (typeof state === 'boolean') connected[device.id] = state;
+  }
+
+  return { powers, connected };
+}
+
 function sanitizeProject(
   raw: unknown,
   now: Date,
@@ -332,6 +351,7 @@ function sanitizeProject(
       loadFactor,
       switches: sanitizeSwitches(rawSimulation.switches, devices),
     },
+    loadSimulation: sanitizeLoadSimulation(raw.loadSimulation, devices),
   };
 }
 

@@ -173,6 +173,72 @@ test('simulates switching, overload trips and reset', async ({ page }) => {
   await expect(page.getByLabel('Factor de carga')).toHaveValue('100');
 });
 
+test('simulates loads and overloads the lighting circuit with a water heater', async ({
+  page,
+}) => {
+  await gotoApp(page);
+  await page.getByRole('tab', { name: 'Cargas' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Simulador de cargas' }),
+  ).toBeVisible();
+  await expect(page.locator('.load-verdict-pill')).toHaveText('Carga admisible');
+  await expect(page.locator('.load-circuit')).toHaveCount(9);
+  await expect(page.getByText('9 de 9 circuitos con carga')).toBeVisible();
+  await expect(page.locator('.load-ring-text')).toHaveText('100%');
+  await expect(page.locator('.load-metrics')).toContainText('9200 W');
+  await expect(page.locator('.load-metrics')).toContainText('40 A');
+
+  // Plug a 2,000 W water heater into C1 (lighting: 10 A PIA, 1.5 mm²).
+  await page
+    .getByLabel('Enchufar una carga típica a C1 · Alumbrado')
+    .selectOption('waterHeater');
+  await expect(page.locator('.load-verdict-pill')).toHaveText('Sobrecarga');
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Sobrecarga detectada');
+  await expect(alert).toContainText('La demanda simulada (48,7 A) supera el IGA de 40 A.');
+  await expect(alert).toContainText('PIAs por encima de su calibre: C1.');
+  const c1 = page.locator('.load-circuit').first();
+  await expect(c1).toHaveClass(/load-tone-over/);
+  await expect(c1).toContainText('2400 W');
+  await expect(c1).toContainText('10,43 A');
+  await expect(c1).toContainText('104 %');
+  await expect(page.locator('.load-ring-text')).toHaveText('122%');
+  await expect(page.locator('.load-rcd').first()).toContainText('36,09 A / 40 A');
+  await page.screenshot({ path: 'e2e/screenshots/loads-thermo.png' });
+
+  // Unplugging C1 resolves the overload (38.3 A remain, below the 40 A IGA).
+  await page.getByRole('switch', { name: 'Conectar o desconectar C1 · Alumbrado' }).uncheck();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('.load-verdict-pill')).toHaveText('Carga admisible');
+  await expect(page.getByText('8 de 9 circuitos con carga')).toBeVisible();
+  await expect(c1).toHaveClass(/load-tone-off/);
+
+  // Peak scenario overloads the IGA; all-off and nominal presets restore control.
+  await page.getByRole('button', { name: 'Punta 125 %' }).click();
+  await expect(page.locator('.load-verdict-pill')).toHaveText('Sobrecarga');
+  await expect(page.getByRole('alert')).toContainText('supera el IGA de 40 A');
+  await page.getByRole('button', { name: 'Apagar todo' }).click();
+  await expect(page.getByText('0 de 9 circuitos con carga')).toBeVisible();
+  await expect(page.locator('.load-verdict-pill')).toHaveText('Carga admisible');
+  await expect(page.locator('.load-ring-text')).toHaveText('0%');
+
+  // The load scenario persists in localStorage together with the project.
+  await page.reload();
+  await page.getByRole('tab', { name: 'Cargas' }).click();
+  await expect(page.getByText('0 de 9 circuitos con carga')).toBeVisible();
+  await expect(page.locator('.load-ring-text')).toHaveText('0%');
+
+  // Switching language translates the whole view live.
+  await page.getByRole('button', { name: 'EN', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Load simulator' })).toBeVisible();
+  await expect(page.getByText('0 of 9 circuits loaded')).toBeVisible();
+  await expect(page.locator('.load-verdict-pill')).toHaveText('Load within limits');
+  await page.getByRole('button', { name: 'Nominal 100 %' }).click();
+  await expect(page.getByText('9 of 9 circuits loaded')).toBeVisible();
+  await expect(page.locator('.load-range-ends').first()).toContainText('W');
+  await page.screenshot({ path: 'e2e/screenshots/loads-en.png' });
+});
+
 test('switches language live and persists it after reload', async ({ page }) => {
   await gotoApp(page);
   await page.getByRole('button', { name: 'EN', exact: true }).click();
@@ -301,6 +367,8 @@ test('works in dark mode and with a clean blank project', async ({ page }) => {
   await expect(statusPill(page)).toHaveText('No cumple');
   await page.getByRole('tab', { name: 'Unifilar' }).click();
   await expect(page.getByText('Aún no hay nada que esquematizar')).toBeVisible();
+  await page.getByRole('tab', { name: 'Cargas' }).click();
+  await expect(page.getByText('No hay circuitos que simular')).toBeVisible();
   await page.getByRole('button', { name: 'Ir al prototipo' }).click();
   await expect(page.locator('.rail.is-empty')).toHaveCount(3);
 });
@@ -323,5 +391,15 @@ test.describe('mobile viewport', () => {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     expect(reportOverflow).toBeLessThanOrEqual(0);
+
+    await page.getByRole('tab', { name: 'Cargas' }).click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Simulador de cargas' }),
+    ).toBeVisible();
+    const loadsOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(loadsOverflow).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: 'e2e/screenshots/mobile-loads.png', fullPage: false });
   });
 });
