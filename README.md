@@ -1,5 +1,9 @@
 # CuadroLab
 
+[![Deploy to GitHub Pages](https://github.com/alexis900/cuadrolab/actions/workflows/pages.yml/badge.svg)](https://github.com/alexis900/cuadrolab/actions/workflows/pages.yml)
+
+**Demo pública:** https://alexis900.github.io/cuadrolab/
+
 Aplicación web en React para **prototipar cuadros eléctricos** y comprobarlos al
 instante contra una selección de exigencias del **REBT** (RD 842/2002), con
 interfaz completamente internacionalizada (ES/EN).
@@ -39,6 +43,18 @@ interfaz completamente internacionalizada (ES/EN).
   teclado.
 - **Iconos** de [IconMCP](https://iconmcp.com) (MIT), obtenidos de su servidor
   MCP y centralizados en `src/components/IconMCP.tsx`.
+
+## Despliegue
+
+El workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publica
+`dist/` en GitHub Pages en cada push a `main`:
+
+1. Instala con Node.js 24 (`npm ci`).
+2. Ejecuta `npm run check` (tipos, ESLint, 63 tests y build).
+3. Sube el artefacto de Pages y lo despliega con las acciones oficiales.
+
+Vite usa `base: './'`, por lo que los assets son relativos y funcionan tanto en
+la raíz como en `https://alexis900.github.io/cuadrolab/`.
 
 ## Stack
 
