@@ -1,31 +1,130 @@
 # CuadroLab
 
-Prototipado interactivo de cuadros eléctricos con comprobaciones basadas en el
-REBT (RD 842/2002) e interfaz internacionalizada (ES/EN).
+Aplicación web en React para **prototipar cuadros eléctricos** y comprobarlos al
+instante contra una selección de exigencias del **REBT** (RD 842/2002), con
+interfaz completamente internacionalizada (ES/EN).
 
-> Estado: en desarrollo activo. La vista previa se sirve con Vite.
+> Herramienta educativa y orientativa. No sustituye el proyecto técnico, la
+> memoria de diseño ni la certificación por un instalador autorizado.
+
+## Funcionalidades
+
+- **Editor de cuadro (CGMP)** sobre carriles DIN: biblioteca de IGA, diferencial,
+  PIA, DPS y contactor modular; añadir con clic o arrastrando al carril, mover,
+  recolocar con teclado, duplicar y eliminar. Envolventes de 24, 36 o 48 módulos
+  (filas de 12 módulos de 18 mm).
+- **Cálculo eléctrico en vivo** por circuito: intensidad de diseño (`Ib`),
+  intensidad admisible (`Iz`, tabla B1 PVC de ITC-BT-19), caída de tensión y
+  límites del 3 % (alumbrado) / 5 % (otros usos).
+- **Motor REBT** con más de 20 comprobaciones agrupadas por panel, circuitos,
+  envolvente/ubicación y buenas prácticas. Cada incidencia indica la referencia
+  normativa y permite saltar al dispositivo afectado.
+- **Vista unifilar** en SVG generada automáticamente, con bloques de IGA,
+  diferenciales, PIAs, DPS, contactores y cargas; los circuitos sin diferencial
+  se destacan con línea discontinua.
+- **Simulación**: maniobra de IGA, diferenciales, PIAs y contactor; factor de
+  carga del 50 % al 150 %; disparo por sobrecarga de PIAs y del IGA; registro de
+  disparos y restablecimiento.
+- **Memoria técnica** imprimible (A4): datos de instalación, previsión de cargas,
+  verificación REBT completa, relación de materiales e hipótesis de cálculo.
+  Exportable a PDF desde la impresión del navegador.
+- **Plantillas**: vivienda grado elevado, vivienda grado básico, local comercial
+  y cuadro en blanco.
+- **Proyectos**: creación, cambio, duplicado, borrado e importación/exportación
+  JSON; todo se guarda en `localStorage` (sin backend).
+- **i18n**: español e inglés, cambio en vivo sin recargar, `<html lang>`
+  actualizado, formato de números/fechas/listas con `Intl`, catálogos separados
+  y paridad de claves comprobada por tipos y tests.
+- **Tema claro/oscuro**, diseño responsive y foco visible para navegación por
+  teclado.
+- **Iconos** de [IconMCP](https://iconmcp.com) (MIT), obtenidos de su servidor
+  MCP y centralizados en `src/components/IconMCP.tsx`.
+
+## Stack
+
+- React 19 + TypeScript 5.9 + Vite 8
+- Vitest + Testing Library (61 tests unitarios y de componentes)
+- Playwright + Chromium (10 tests end-to-end)
+- ESLint 10 + typescript-eslint
+- Fuentes locales con `@fontsource` (Space Grotesk e IBM Plex Mono)
 
 ## Puesta en marcha
+
+Requiere Node.js 24 o superior.
 
 ```sh
 npm install
 npm run dev
 ```
 
+La aplicación queda en `http://localhost:5180`.
+
 ## Scripts
 
 ```sh
-npm run dev        # servidor de desarrollo
-npm run build      # comprobación de tipos + build de producción
-npm run test       # tests unitarios y de componentes (Vitest)
-npm run test:e2e   # tests end-to-end (Playwright)
+npm run dev        # servidor de desarrollo con HMR
+npm run build      # tsc -b + build de producción
+npm run preview    # sirve dist/
+npm run typecheck  # comprobación de tipos
 npm run lint       # ESLint
+npm run test       # tests unitarios y de componentes
+npm run test:e2e   # tests end-to-end (build + preview + Playwright)
 npm run check      # typecheck + lint + test + build
+npm run check:all  # check + test:e2e
 ```
 
-## Alcance normativo
+## Alcance REBT aplicado
 
-Las comprobaciones son orientativas y se basan en una selección de las
-Instrucciones Técnicas Complementarias del REBT: ITC-BT-10, 17, 19, 22, 23, 24 y
-25. No sustituyen el proyecto técnico, la memoria de diseño ni la certificación
-por un instalador autorizado.
+| Referencia | Comprobaciones |
+| --- | --- |
+| ITC-BT-10 | Potencia mínima de vivienda: 5.750 W (básico) / 9.200 W (elevado). |
+| ITC-BT-17 | Presencia de IGA, poder de corte ≥ 4,5 kA, IP ≥ 30, IK ≥ 07, altura de montaje (1,4–2 m en vivienda; ≥ 1 m en local), ubicación fuera de dormitorios/baños y junto a la entrada, protección de todos los circuitos y poder de corte. |
+| ITC-BT-19 | Intensidad admisible (cobre, PVC, método B1, 40 °C, sin agrupamiento) y caída de tensión (3 % alumbrado / 5 % otros usos). |
+| ITC-BT-22 | `Ib ≤ In ≤ Iz` en cada circuito. |
+| ITC-BT-23 | DPS necesario con acometida aérea; no exigible con acometida subterránea en su totalidad. |
+| ITC-BT-24 | Cobertura diferencial, sensibilidad de 30 mA en vivienda y recomendación de tipo A o superior. |
+| ITC-BT-25 | Circuitos mínimos C1–C5, calibres y secciones mínimas de C1–C12 (tabla 1), máximo 5 circuitos por diferencial e intensidad asignada del diferencial ≥ IGA. |
+
+### Hipótesis y limitaciones
+
+- Cálculo de caída de tensión con cobre, γ = 56 m/(Ω·mm²) y reactancia lineal
+  de 0,08 mΩ/m; no se modelan agrupamientos, armónicos ni temperatura ambiente.
+- La demanda trifásica se estima sumando corrientes de línea (hipótesis
+  conservadora); no se comprueba el equilibrio de fases.
+- La protección contra cortocircuitos se valida mediante el poder de corte del
+  IGA; no se calcula la intensidad de cortocircuito de la instalación.
+- Las tablas están resumidas para prototipado. Para tramitación, consultar el
+  REBT consolidado y las normas UNE de aplicación.
+
+## Internacionalización
+
+- Catálogos planos con claves semánticas: `src/i18n/locales/es.ts` (idioma
+  fuente) y `src/i18n/locales/en.ts`. TypeScript exige que ambos tengan
+  exactamente las mismas claves.
+- `src/i18n/index.tsx` expone `I18nProvider`, `useI18n()` y `translate()`.
+  Resuelve interpolación con parámetros nombrados, plurales con
+  `Intl.PluralRules`, listas con `Intl.ListFormat`, números con
+  `Intl.NumberFormat` y claves anidadas mediante el prefijo `@`.
+- El idioma se detecta una sola vez (almacenamiento o `navigator.language`), se
+  persiste en `localStorage` y actualiza `document.documentElement.lang` y el
+  título del documento.
+- Los nombres de circuito y proyecto de las plantillas usan claves de
+  traducción; al renombrarlos se guardan como datos del usuario.
+
+## Estructura
+
+```text
+src/
+  domain/        modelo, cálculo, layout DIN, motor REBT, simulación,
+                 plantillas, operaciones, serialización y tests
+  i18n/          provider, catálogos ES/EN, helpers de formato y tests
+  state/         useWorkspace: persistencia, proyectos y acciones
+  components/    editor, inspector, cumplimiento, unifilar, memoria,
+                 simulación, modales, toasts e iconos
+  styles/        tokens y estilos (global, tablero, vistas y print)
+e2e/             pruebas Playwright
+```
+
+## Licencia
+
+MIT — consulta `LICENSE`.
