@@ -1,0 +1,339 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  addDevice as addDeviceOp,
+  applySettings,
+  duplicateDevice as duplicateDeviceOp,
+  duplicateProject,
+  removeDevice as removeDeviceOp,
+  setCircuitRcd as setCircuitRcdOp,
+} from '../domain/operations';
+import {
+  moveDevice as moveDeviceOp,
+  nudgeDevice as nudgeDeviceOp,
+  tryUpdateDevice,
+  type LayoutResult,
+} from '../domain/layout';
+import {
+  MAX_PROJECTS,
+  WORKSPACE_STORAGE_KEY,
+  parseStoredWorkspace,
+  type StoredWorkspace,
+} from '../domain/serialization';
+import {
+  applySimulationAction,
+  type SimulationAction,
+  type SimulationResult,
+} from '../domain/simulation';
+import { createProjectFromTemplate } from '../domain/templates';
+import type {
+  AddDeviceResult,
+  OperationResult,
+} from '../domain/operations';
+import type {
+  Device,
+  DeviceType,
+  Project,
+  ProjectSettingsPatch,
+  SimEvent,
+} from '../domain/types';
+
+export type SaveState = 'saved' | 'saving';
+
+function loadStoredWorkspace(): StoredWorkspace | null {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (!raw) return null;
+    return parseStoredWorkspace(JSON.parse(raw) as unknown);
+  } catch {
+    return null;
+  }
+}
+
+function initialWorkspace(): StoredWorkspace {
+  const stored = loadStoredWorkspace();
+  if (stored) return stored;
+  const project = createProjectFromTemplate('elevated');
+  return { version: 1, projects: [project], activeProjectId: project.id };
+}
+
+function latestProject(workspace: StoredWorkspace): Project {
+  return (
+    workspace.projects.find((project) => project.id === workspace.activeProjectId) ??
+    workspace.projects[0]!
+  );
+}
+
+export interface WorkspaceApi {
+  projects: Project[];
+  activeProject: Project;
+  activeProjectId: string;
+  saveState: SaveState;
+  simEvents: SimEvent[];
+  selectProject: (projectId: string) => void;
+  addProject: (project: Project) => void;
+  duplicateActiveProject: (newName: string) => Project | null;
+  deleteProject: (projectId: string) => boolean;
+  updateSettings: (patch: ProjectSettingsPatch) => OperationResult;
+  renameActiveProject: (name: string) => void;
+  addDevice: (type: DeviceType) => AddDeviceResult;
+  duplicateDevice: (deviceId: string) => AddDeviceResult;
+  removeDevice: (deviceId: string) => OperationResult;
+  updateDevice: (device: Device) => LayoutResult;
+  moveDevice: (deviceId: string, rail: number, slot: number) => LayoutResult;
+  nudgeDevice: (deviceId: string, dx: number, dy: number) => LayoutResult;
+  setCircuitRcd: (mcbId: string, rcdId: string | null) => OperationResult;
+  simulate: (action: SimulationAction) => SimulationResult;
+  clearSimEvents: () => void;
+}
+
+export function useWorkspace(): WorkspaceApi {
+  const initialRef = useRef<StoredWorkspace | null>(null);
+  if (initialRef.current === null) initialRef.current = initialWorkspace();
+
+  const [workspace, setWorkspace] = useState<StoredWorkspace>(initialRef.current);
+  const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [simEvents, setSimEvents] = useState<SimEvent[]>([]);
+  const saveTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
+    } catch {
+      // Storage may be full or blocked; the in-memory workspace still works.
+    }
+    setSaveState('saving');
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      setSaveState('saved');
+      saveTimer.current = null;
+    }, 320);
+    return () => {
+      if (saveTimer.current !== null) {
+        window.clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+    };
+  }, [workspace]);
+
+  const activeProject = latestProject(workspace);
+
+  const clearSimEvents = useCallback(() => setSimEvents([]), []);
+
+  const replaceProject = useCallback((project: Project) => {
+    setWorkspace((current) => ({
+      ...current,
+      projects: current.projects.map((item) => (item.id === project.id ? project : item)),
+    }));
+  }, []);
+
+  const updateActive = useCallback(
+    (updater: (project: Project) => Project) => {
+      setWorkspace((current) => {
+        const active = latestProject(current);
+        const updated = updater(active);
+        return {
+          ...current,
+          projects: current.projects.map((item) => (item.id === active.id ? updated : item)),
+        };
+      });
+    },
+    [],
+  );
+
+  const selectProject = useCallback((projectId: string) => {
+    setSimEvents([]);
+    setWorkspace((current) =>
+      current.projects.some((project) => project.id === projectId)
+        ? { ...current, activeProjectId: projectId }
+        : current,
+    );
+  }, []);
+
+  const addProject = useCallback((project: Project) => {
+    setSimEvents([]);
+    setWorkspace((current) => ({
+      ...current,
+      projects: [project, ...current.projects].slice(0, MAX_PROJECTS),
+      activeProjectId: project.id,
+    }));
+  }, []);
+
+  const duplicateActiveProject = useCallback(
+    (newName: string): Project | null => {
+      const current = latestProject(workspace);
+      if (workspace.projects.length >= MAX_PROJECTS) return null;
+      const copy = duplicateProject(current, newName);
+      addProject(copy);
+      return copy;
+    },
+    [workspace, addProject],
+  );
+
+  const deleteProject = useCallback((projectId: string): boolean => {
+    let deleted = false;
+    setSimEvents([]);
+    setWorkspace((current) => {
+      if (current.projects.length <= 1) return current;
+      if (!current.projects.some((project) => project.id === projectId)) return current;
+      deleted = true;
+      const remaining = current.projects.filter((project) => project.id !== projectId);
+      const activeProjectId =
+        current.activeProjectId === projectId
+          ? remaining[0]!.id
+          : current.activeProjectId;
+      return { ...current, projects: remaining, activeProjectId };
+    });
+    return deleted;
+  }, []);
+
+  const updateSettings = useCallback(
+    (patch: ProjectSettingsPatch): OperationResult => {
+      const current = latestProject(workspace);
+      const result = applySettings(current, patch);
+      if (result.ok) {
+        replaceProject(result.project);
+        setSimEvents([]);
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  const renameActiveProject = useCallback(
+    (name: string) => {
+      updateActive((project) => applySettings(project, { name }).ok
+        ? (applySettings(project, { name }) as { ok: true; project: Project }).project
+        : project);
+    },
+    [updateActive],
+  );
+
+  const addDevice = useCallback(
+    (type: DeviceType): AddDeviceResult => {
+      const current = latestProject(workspace);
+      const result = addDeviceOp(current, type);
+      if (result.ok) {
+        replaceProject(result.project);
+        setSimEvents([]);
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  const duplicateDevice = useCallback(
+    (deviceId: string): AddDeviceResult => {
+      const current = latestProject(workspace);
+      const result = duplicateDeviceOp(current, deviceId);
+      if (result.ok) {
+        replaceProject(result.project);
+        setSimEvents([]);
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  const removeDevice = useCallback(
+    (deviceId: string): OperationResult => {
+      const current = latestProject(workspace);
+      const result = removeDeviceOp(current, deviceId);
+      if (result.ok) {
+        replaceProject(result.project);
+        setSimEvents([]);
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  const updateDevice = useCallback(
+    (device: Device): LayoutResult => {
+      const current = latestProject(workspace);
+      const result = tryUpdateDevice(current, device);
+      if (result.ok) {
+        replaceProject(result.project);
+        setSimEvents([]);
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  const moveDevice = useCallback(
+    (deviceId: string, rail: number, slot: number): LayoutResult => {
+      const current = latestProject(workspace);
+      const result = moveDeviceOp(current, deviceId, rail, slot);
+      if (result.ok) {
+        replaceProject(result.project);
+        setSimEvents([]);
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  const nudgeDevice = useCallback(
+    (deviceId: string, dx: number, dy: number): LayoutResult => {
+      const current = latestProject(workspace);
+      const result = nudgeDeviceOp(current, deviceId, dx, dy);
+      if (result.ok) {
+        replaceProject(result.project);
+        setSimEvents([]);
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  const setCircuitRcd = useCallback(
+    (mcbId: string, rcdId: string | null): OperationResult => {
+      const current = latestProject(workspace);
+      const result = setCircuitRcdOp(current, mcbId, rcdId);
+      if (result.ok) {
+        replaceProject(result.project);
+        setSimEvents([]);
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  const simulate = useCallback(
+    (action: SimulationAction): SimulationResult => {
+      const current = latestProject(workspace);
+      const result = applySimulationAction(current, action);
+      replaceProject(result.project);
+      if (action.type === 'reset') {
+        setSimEvents(result.events);
+      } else if (result.events.length > 0) {
+        setSimEvents((events) => [...result.events, ...events].slice(0, 30));
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  return {
+    projects: workspace.projects,
+    activeProject,
+    activeProjectId: workspace.activeProjectId,
+    saveState,
+    simEvents,
+    selectProject,
+    addProject,
+    duplicateActiveProject,
+    deleteProject,
+    updateSettings,
+    renameActiveProject,
+    addDevice,
+    duplicateDevice,
+    removeDevice,
+    updateDevice,
+    moveDevice,
+    nudgeDevice,
+    setCircuitRcd,
+    simulate,
+    clearSimEvents,
+  };
+}

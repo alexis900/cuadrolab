@@ -1,0 +1,417 @@
+import { deviceModules, getMcbs, getRcds } from './calc';
+import { createId } from './ids';
+import { canFitEnclosure, findFirstFit } from './layout';
+import { rowsForEnclosure, standardCircuitForCode } from './rebt';
+import type {
+  BreakerRating,
+  ContactorDevice,
+  Device,
+  DeviceType,
+  IgaDevice,
+  IgaRating,
+  McbDevice,
+  Project,
+  ProjectSettingsPatch,
+  RcdDevice,
+  Section,
+  SpdDevice,
+  SwitchState,
+} from './types';
+
+export type OperationResult =
+  | { ok: true; project: Project }
+  | { ok: false; error: 'notFound' | 'noSpace' | 'enclosureInUse' };
+
+export type AddDeviceResult =
+  | { ok: true; project: Project; device: Device }
+  | { ok: false; error: 'notFound' | 'noSpace' | 'enclosureInUse' };
+
+function touch(project: Project, changes: Partial<Project>): Project {
+  return { ...project, ...changes, updatedAt: new Date().toISOString() };
+}
+
+function nextSuffixedLabel(project: Project, type: DeviceType, base: string): string {
+  const labels = project.devices
+    .filter((device) => device.type === type && 'label' in device)
+    .map((device) => (device as { label: string }).label);
+  if (!labels.includes(base)) return base;
+  let suffix = 2;
+  while (labels.includes(`${base} ${suffix}`)) suffix += 1;
+  return `${base} ${suffix}`;
+}
+
+function nextRcdLabel(project: Project): string {
+  const labels = getRcds(project).map((rcd) => rcd.label.trim());
+  let max = 0;
+  for (const label of labels) {
+    const match = /^ID\s*(\d+)$/i.exec(label);
+    if (match) max = Math.max(max, Number.parseInt(match[1] ?? '0', 10));
+  }
+  return `ID ${max + 1}`;
+}
+
+function nextContactorLabel(project: Project): string {
+  const labels = project.devices
+    .filter((device): device is ContactorDevice => device.type === 'contactor')
+    .map((device) => device.label.trim());
+  let max = 0;
+  for (const label of labels) {
+    const match = /^KM\s*(\d+)$/i.exec(label);
+    if (match) max = Math.max(max, Number.parseInt(match[1] ?? '0', 10));
+  }
+  return `KM${max + 1}`;
+}
+
+export function nextMcbCode(project: Project): string {
+  const mcbs = getMcbs(project);
+  const prefixes = mcbs
+    .map((mcb) => /^([A-Za-z]+)(\d+)$/.exec(mcb.code.trim()))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map((match) => match[1]?.toUpperCase() ?? 'C');
+  const prefix =
+    prefixes[0] ?? (project.installation === 'dwelling' ? 'C' : 'L');
+  let max = 0;
+  for (const mcb of mcbs) {
+    const match = /^([A-Za-z]+)(\d+)$/.exec(mcb.code.trim());
+    if (match && match[1]?.toUpperCase() === prefix) {
+      max = Math.max(max, Number.parseInt(match[2] ?? '0', 10));
+    }
+  }
+  const next = max + 1;
+  const candidate = `${prefix}${next}`;
+  // Avoid colliding with an existing literal code such as "C1" when the
+  // selected prefix comes from a different series.
+  return mcbs.some((mcb) => mcb.code.trim().toUpperCase() === candidate)
+    ? nextMcbCode({ ...project, devices: [...project.devices, { ...mcbs[0]!, code: candidate }] })
+    : candidate;
+}
+
+function defaultIgaRating(project: Project): IgaRating {
+  if (project.installation === 'dwelling' && project.grade === 'basic') return 25;
+  return 40;
+}
+
+function defaultRcdRating(project: Project): RcdDevice['rating'] {
+  const iga = project.devices.find((device): device is IgaDevice => device.type === 'iga');
+  const needed = iga?.rating ?? 40;
+  if (needed <= 25) return 25;
+  if (needed <= 40) return 40;
+  return 63;
+}
+
+function defaultMcbData(code: string, project: Project): {
+  rating: BreakerRating;
+  section: Section;
+  use: McbDevice['use'];
+  nameKey: string;
+} {
+  const standard = project.installation === 'dwelling' ? standardCircuitForCode(code) : undefined;
+  if (standard) {
+    return {
+      rating: standard.rating,
+      section: standard.section,
+      use: standard.use,
+      nameKey: standard.nameKey,
+    };
+  }
+  return { rating: 16, section: 2.5, use: 'other', nameKey: 'circuits.extra' };
+}
+
+function pickRcdForNewCircuit(project: Project): string | null {
+  const rcds = getRcds(project);
+  if (rcds.length === 0) return null;
+  const mcbs = getMcbs(project);
+  const sorted = [...rcds].sort((a, b) => {
+    const countA = mcbs.filter((mcb) => mcb.rcdId === a.id).length;
+    const countB = mcbs.filter((mcb) => mcb.rcdId === b.id).length;
+    return countA - countB || a.rail - b.rail || a.slot - b.slot;
+  });
+  return sorted[0]?.id ?? null;
+}
+
+/** Builds a new device with sensible REBT-oriented defaults (without placing it yet). */
+export function buildNewDevice(project: Project, type: DeviceType): Device {
+  const poles: 2 | 4 = project.system === 'tri' ? 4 : 2;
+  const base = { id: createId(type), rail: 0, slot: 0 };
+
+  switch (type) {
+    case 'iga': {
+      const device: IgaDevice = {
+        ...base,
+        id: createId('iga'),
+        type: 'iga',
+        label: nextSuffixedLabel(project, 'iga', 'IGA'),
+        rating: defaultIgaRating(project),
+        poles,
+        breakingCapacity: 6,
+        curve: 'C',
+      };
+      return device;
+    }
+    case 'rcd': {
+      const device: RcdDevice = {
+        ...base,
+        id: createId('rcd'),
+        type: 'rcd',
+        label: nextRcdLabel(project),
+        rating: defaultRcdRating(project),
+        sensitivity: 30,
+        rcdType: 'A',
+        poles,
+      };
+      return device;
+    }
+    case 'mcb': {
+      const code = nextMcbCode(project);
+      const data = defaultMcbData(code, project);
+      const device: McbDevice = {
+        ...base,
+        id: createId('mcb'),
+        type: 'mcb',
+        code,
+        nameKey: data.nameKey,
+        rating: data.rating,
+        curve: 'C',
+        phaseSystem: project.system,
+        section: data.section,
+        length: 15,
+        power: 1000,
+        cosPhi: 1,
+        use: data.use,
+        rcdId: pickRcdForNewCircuit(project),
+      };
+      if (code.trim().toUpperCase().startsWith('C') && data.nameKey === 'circuits.extra') {
+        // Custom codes keep the generic translated name.
+        device.nameKey = 'circuits.extra';
+      }
+      return device;
+    }
+    case 'spd': {
+      const device: SpdDevice = {
+        ...base,
+        id: createId('spd'),
+        type: 'spd',
+        label: nextSuffixedLabel(project, 'spd', 'DPS'),
+        poles,
+        uc: 275,
+        in: 20,
+        imax: 40,
+        up: 1.5,
+      };
+      return device;
+    }
+    case 'contactor': {
+      const device: ContactorDevice = {
+        ...base,
+        id: createId('contactor'),
+        type: 'contactor',
+        label: nextContactorLabel(project),
+        rating: 25,
+        poles,
+        coilVoltage: 230,
+      };
+      return device;
+    }
+  }
+}
+
+export function addDevice(project: Project, type: DeviceType): AddDeviceResult {
+  const device = buildNewDevice(project, type);
+  const rows = rowsForEnclosure(project.enclosureModules);
+  const placement = findFirstFit(project.devices, rows, deviceModules(device));
+  if (!placement) return { ok: false, error: 'noSpace' };
+
+  const placed: Device = { ...device, ...placement };
+  const next = touch(project, {
+    devices: [...project.devices, placed],
+    simulation: {
+      ...project.simulation,
+      switches: { ...project.simulation.switches, [placed.id]: 'on' },
+    },
+  });
+  return { ok: true, project: next, device: placed };
+}
+
+export function duplicateDevice(project: Project, deviceId: string): AddDeviceResult {
+  const original = project.devices.find((device) => device.id === deviceId);
+  if (!original) return { ok: false, error: 'notFound' };
+
+  let copy: Device;
+  switch (original.type) {
+    case 'mcb': {
+      const code = nextMcbCode(project);
+      const standard = standardCircuitForCode(code);
+      const hadStandardName = original.nameKey?.startsWith('circuits.c') ?? false;
+      copy = {
+        ...original,
+        id: createId('mcb'),
+        rail: 0,
+        slot: 0,
+        code,
+        ...(original.nameKey
+          ? {
+              nameKey: standard
+                ? standard.nameKey
+                : hadStandardName
+                  ? 'circuits.extra'
+                  : original.nameKey,
+              name: undefined,
+            }
+          : { name: original.name, nameKey: undefined }),
+      };
+      break;
+    }
+    case 'rcd':
+      copy = {
+        ...original,
+        id: createId('rcd'),
+        rail: 0,
+        slot: 0,
+        label: nextRcdLabel(project),
+      };
+      break;
+    case 'iga':
+      copy = {
+        ...original,
+        id: createId('iga'),
+        rail: 0,
+        slot: 0,
+        label: nextSuffixedLabel(project, 'iga', 'IGA'),
+      };
+      break;
+    case 'spd':
+      copy = {
+        ...original,
+        id: createId('spd'),
+        rail: 0,
+        slot: 0,
+        label: nextSuffixedLabel(project, 'spd', 'DPS'),
+      };
+      break;
+    case 'contactor':
+      copy = {
+        ...original,
+        id: createId('contactor'),
+        rail: 0,
+        slot: 0,
+        label: nextContactorLabel(project),
+      };
+      break;
+  }
+
+  const rows = rowsForEnclosure(project.enclosureModules);
+  const placement = findFirstFit(project.devices, rows, deviceModules(copy));
+  if (!placement) return { ok: false, error: 'noSpace' };
+
+  const placed: Device = { ...copy, ...placement };
+  const next = touch(project, {
+    devices: [...project.devices, placed],
+    simulation: {
+      ...project.simulation,
+      switches: { ...project.simulation.switches, [placed.id]: 'on' },
+    },
+  });
+  return { ok: true, project: next, device: placed };
+}
+
+export function removeDevice(project: Project, deviceId: string): OperationResult {
+  const target = project.devices.find((device) => device.id === deviceId);
+  if (!target) return { ok: false, error: 'notFound' };
+
+  const devices = project.devices
+    .filter((device) => device.id !== deviceId)
+    .map((device) =>
+      device.type === 'mcb' && device.rcdId === deviceId ? { ...device, rcdId: null } : device,
+    );
+  const switches: Record<string, SwitchState> = { ...project.simulation.switches };
+  delete switches[deviceId];
+
+  return {
+    ok: true,
+    project: touch(project, {
+      devices,
+      simulation: { ...project.simulation, switches },
+    }),
+  };
+}
+
+export function setCircuitRcd(
+  project: Project,
+  mcbId: string,
+  rcdId: string | null,
+): OperationResult {
+  const mcb = project.devices.find((device) => device.id === mcbId);
+  if (!mcb || mcb.type !== 'mcb') return { ok: false, error: 'notFound' };
+  if (rcdId !== null) {
+    const rcd = project.devices.find((device) => device.id === rcdId);
+    if (!rcd || rcd.type !== 'rcd') return { ok: false, error: 'notFound' };
+  }
+  return {
+    ok: true,
+    project: touch(project, {
+      devices: project.devices.map((device) =>
+        device.id === mcbId && device.type === 'mcb' ? { ...device, rcdId } : device,
+      ),
+    }),
+  };
+}
+
+export function applySettings(
+  project: Project,
+  patch: ProjectSettingsPatch,
+): OperationResult {
+  if (patch.enclosureModules !== undefined) {
+    if (!canFitEnclosure(project.devices, patch.enclosureModules)) {
+      return { ok: false, error: 'enclosureInUse' };
+    }
+  }
+
+  const nextName = patch.name !== undefined ? patch.name.trim().slice(0, 60) : undefined;
+  const hasNewName = nextName !== undefined && nextName.length > 0;
+
+  const next: Project = {
+    ...project,
+    ...patch,
+    ...(hasNewName ? { name: nextName, nameKey: undefined } : {}),
+    ...(nextName === '' && patch.name !== undefined ? { name: project.name, nameKey: project.nameKey } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+
+  return { ok: true, project: next };
+}
+
+/** Deep-clones a project with fresh device identifiers and remapped RCD links. */
+export function duplicateProject(project: Project, newName: string, now = new Date()): Project {
+  const idMap = new Map<string, string>();
+  for (const device of project.devices) {
+    idMap.set(device.id, createId(device.type));
+  }
+
+  const iso = now.toISOString();
+  const devices: Device[] = project.devices.map((device) => {
+    const newId = idMap.get(device.id) ?? createId(device.type);
+    if (device.type === 'mcb') {
+      return {
+        ...device,
+        id: newId,
+        rcdId: device.rcdId ? (idMap.get(device.rcdId) ?? null) : null,
+      };
+    }
+    return { ...device, id: newId };
+  });
+
+  const switches: Record<string, SwitchState> = Object.fromEntries(
+    devices.map((device) => [device.id, 'on' as SwitchState]),
+  );
+
+  return {
+    ...project,
+    id: createId('prj'),
+    name: newName,
+    nameKey: undefined,
+    createdAt: iso,
+    updatedAt: iso,
+    devices,
+    simulation: { loadFactor: 1, switches },
+  };
+}
