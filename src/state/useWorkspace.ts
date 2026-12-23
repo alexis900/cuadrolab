@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   addDevice as addDeviceOp,
+  addDeviceAt as addDeviceAtOp,
   applySettings,
   duplicateDevice as duplicateDeviceOp,
   duplicateProject,
   removeDevice as removeDeviceOp,
   setCircuitRcd as setCircuitRcdOp,
+  type AddDeviceResult,
+  type OperationResult,
 } from '../domain/operations';
 import {
   moveDevice as moveDeviceOp,
@@ -25,10 +28,6 @@ import {
   type SimulationResult,
 } from '../domain/simulation';
 import { createProjectFromTemplate } from '../domain/templates';
-import type {
-  AddDeviceResult,
-  OperationResult,
-} from '../domain/operations';
 import type {
   Device,
   DeviceType,
@@ -76,6 +75,7 @@ export interface WorkspaceApi {
   updateSettings: (patch: ProjectSettingsPatch) => OperationResult;
   renameActiveProject: (name: string) => void;
   addDevice: (type: DeviceType) => AddDeviceResult;
+  addDeviceAt: (type: DeviceType, rail: number, desiredSlot: number) => AddDeviceResult;
   duplicateDevice: (deviceId: string) => AddDeviceResult;
   removeDevice: (deviceId: string) => OperationResult;
   updateDevice: (device: Device) => LayoutResult;
@@ -169,22 +169,21 @@ export function useWorkspace(): WorkspaceApi {
     [workspace, addProject],
   );
 
-  const deleteProject = useCallback((projectId: string): boolean => {
-    let deleted = false;
-    setSimEvents([]);
-    setWorkspace((current) => {
-      if (current.projects.length <= 1) return current;
-      if (!current.projects.some((project) => project.id === projectId)) return current;
-      deleted = true;
-      const remaining = current.projects.filter((project) => project.id !== projectId);
+  const deleteProject = useCallback(
+    (projectId: string): boolean => {
+      if (workspace.projects.length <= 1) return false;
+      if (!workspace.projects.some((project) => project.id === projectId)) return false;
+      const remaining = workspace.projects.filter((project) => project.id !== projectId);
       const activeProjectId =
-        current.activeProjectId === projectId
+        workspace.activeProjectId === projectId
           ? remaining[0]!.id
-          : current.activeProjectId;
-      return { ...current, projects: remaining, activeProjectId };
-    });
-    return deleted;
-  }, []);
+          : workspace.activeProjectId;
+      setSimEvents([]);
+      setWorkspace({ ...workspace, projects: remaining, activeProjectId });
+      return true;
+    },
+    [workspace],
+  );
 
   const updateSettings = useCallback(
     (patch: ProjectSettingsPatch): OperationResult => {
@@ -201,9 +200,10 @@ export function useWorkspace(): WorkspaceApi {
 
   const renameActiveProject = useCallback(
     (name: string) => {
-      updateActive((project) => applySettings(project, { name }).ok
-        ? (applySettings(project, { name }) as { ok: true; project: Project }).project
-        : project);
+      updateActive((project) => {
+        const result = applySettings(project, { name });
+        return result.ok ? result.project : project;
+      });
     },
     [updateActive],
   );
@@ -212,6 +212,19 @@ export function useWorkspace(): WorkspaceApi {
     (type: DeviceType): AddDeviceResult => {
       const current = latestProject(workspace);
       const result = addDeviceOp(current, type);
+      if (result.ok) {
+        replaceProject(result.project);
+        setSimEvents([]);
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  const addDeviceAt = useCallback(
+    (type: DeviceType, rail: number, desiredSlot: number): AddDeviceResult => {
+      const current = latestProject(workspace);
+      const result = addDeviceAtOp(current, type, rail, desiredSlot);
       if (result.ok) {
         replaceProject(result.project);
         setSimEvents([]);
@@ -327,6 +340,7 @@ export function useWorkspace(): WorkspaceApi {
     updateSettings,
     renameActiveProject,
     addDevice,
+    addDeviceAt,
     duplicateDevice,
     removeDevice,
     updateDevice,

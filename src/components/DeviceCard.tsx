@@ -2,7 +2,7 @@ import type { KeyboardEvent } from 'react';
 import { deviceModules } from '../domain/calc';
 import type { Device, SwitchState } from '../domain/types';
 import { useI18n } from '../i18n';
-import { deviceDescription, devicePrimary, deviceTitle, typeFullLabel } from '../i18n/display';
+import { devicePrimary, deviceTitle, mcbName, typeFullLabel } from '../i18n/display';
 import { WarningTriangle } from './IconMCP';
 import { MOVE_DRAG_MIME } from './dragTypes';
 
@@ -57,8 +57,9 @@ export function DeviceCard({
   const { locale, t } = useI18n();
   const modules = deviceModules(device);
   const title = deviceTitle(device, locale, t);
-  const description = deviceDescription(device, locale, t);
+  const typeLabel = typeFullLabel(device.type, t);
   const meta = deviceMeta(device);
+  const subline = device.type === 'mcb' ? mcbName(device, locale, t) : meta.bottom;
 
   const failCount = issue?.fail ?? 0;
   const warnCount = issue?.warn ?? 0;
@@ -78,7 +79,7 @@ export function DeviceCard({
     ? switchable
       ? t('sim.toggleAria', { name: title })
       : t('sim.passiveAria', { name: title })
-    : `${t('board.deviceAria', { name: title, type: typeFullLabel(device.type, t) })}${
+    : `${t('board.deviceAria', { name: title, type: typeLabel })}${
         issueTone ? ` — ${issueText}` : ''
       }`;
 
@@ -111,7 +112,7 @@ export function DeviceCard({
       aria-label={ariaLabel}
       aria-pressed={switchable ? (isSimulation ? state === 'on' : selected) : undefined}
       disabled={!switchable}
-      title={`${title} · ${description}${issueText ? ` · ${issueText}` : ''}`}
+      title={`${title} · ${typeLabel}${issueText ? ` · ${issueText}` : ''}`}
       onClick={handleClick}
       onKeyDown={(event) => onDeviceKeyDown?.(event, device)}
       onDragStart={(event) => {
@@ -155,7 +156,7 @@ export function DeviceCard({
 
       <span className="device-bottom">
         <span className="device-rating">{meta.top}</span>
-        <span className="device-sub">{device.type === 'mcb' ? description : meta.bottom}</span>
+        <span className="device-sub">{subline}</span>
       </span>
     </button>
   );

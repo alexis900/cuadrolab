@@ -2,8 +2,6 @@ import {
   demandCurrent,
   freeModules,
   getCircuits,
-  getMcbs,
-  getRcds,
   requiredRcdCount,
   rcdsWithCircuitCount,
   totalPower,
@@ -63,10 +61,6 @@ function circuitCodes(circuits: CircuitCalculation[]): string[] {
 
 function mcbCodes(mcbs: McbDevice[]): string[] {
   return mcbs.map((mcb) => mcb.code);
-}
-
-function countForRcd(rcd: RcdDevice, project: Project): number {
-  return getMcbs(project).filter((mcb) => mcb.rcdId === rcd.id).length;
 }
 
 /**
@@ -629,5 +623,3 @@ export function deviceIssues(analysis: Analysis): Map<string, { fail: number; wa
   }
   return issues;
 }
-
-export { countForRcd };

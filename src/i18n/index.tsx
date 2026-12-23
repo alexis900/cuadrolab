@@ -68,16 +68,18 @@ export function translate(
   key: string,
   params?: TranslateParams,
 ): string {
-  if (!hasTranslation(locale, key)) {
-    if (import.meta.env.DEV) console.warn(`[i18n] Missing translation key: ${key}`);
-    return key;
-  }
+  let resolvedKey: TranslationKey | null = null;
+  if (hasTranslation(locale, key)) resolvedKey = key;
 
-  let resolvedKey: TranslationKey = key;
   if (typeof params?.count === 'number') {
     const category = new Intl.PluralRules(BCP47[locale]).select(params.count);
     const pluralKey = `${key}.${category}`;
     if (hasTranslation(locale, pluralKey)) resolvedKey = pluralKey;
+  }
+
+  if (!resolvedKey) {
+    if (import.meta.env.DEV) console.warn(`[i18n] Missing translation key: ${key}`);
+    return key;
   }
 
   return interpolate(locale, resolvedKey, params, 0);

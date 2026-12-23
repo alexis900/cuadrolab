@@ -167,11 +167,28 @@ export function nudgeDevice(project: Project, deviceId: string, dx: number, dy: 
   const modules = deviceModules(device);
 
   if (dx !== 0 && dy === 0) {
-    const slot = device.slot + dx;
-    if (!canPlace(project.devices, rows, device.rail, slot, modules, device.id)) {
-      return { ok: false, error: 'noSpace' };
+    const maxSlot = MODULES_PER_ROW - modules;
+    const freeSlots: number[] = [];
+    for (let slot = 0; slot <= maxSlot; slot += 1) {
+      if (canPlace(project.devices, rows, device.rail, slot, modules, device.id)) {
+        freeSlots.push(slot);
+      }
     }
-    return { ok: true, project: replaceDevice(project, { ...device, slot }) };
+
+    // Try a one-module step first; if the neighbour is occupied, jump to the
+    // closest free gap in the requested direction.
+    const exact = device.slot + dx;
+    let target: number | null = freeSlots.includes(exact) ? exact : null;
+    if (target === null) {
+      const directional = freeSlots.filter((slot) =>
+        dx > 0 ? slot > device.slot : slot < device.slot,
+      );
+      if (directional.length > 0) {
+        target = dx > 0 ? Math.min(...directional) : Math.max(...directional);
+      }
+    }
+    if (target === null) return { ok: false, error: 'noSpace' };
+    return { ok: true, project: replaceDevice(project, { ...device, slot: target }) };
   }
 
   if (dy !== 0 && dx === 0) {
@@ -189,12 +206,9 @@ export function repairLayout(devices: Device[], rows: number): Device[] {
   const accepted: Device[] = [];
   for (const device of devices) {
     const modules = deviceModules(device);
-    let placement: Placement | null = null;
-    if (canPlace(accepted, rows, device.rail, device.slot, modules)) {
-      placement = { rail: device.rail, slot: device.slot };
-    } else {
-      placement = findFirstFit(accepted, rows, modules);
-    }
+    const placement: Placement | null = canPlace(accepted, rows, device.rail, device.slot, modules)
+      ? { rail: device.rail, slot: device.slot }
+      : findFirstFit(accepted, rows, modules);
     if (placement) accepted.push({ ...device, ...placement });
   }
   return accepted;

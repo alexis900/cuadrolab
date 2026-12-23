@@ -8,7 +8,6 @@ import type {
   Project,
   RcdDevice,
   SimEvent,
-  SpdDevice,
   SwitchState,
 } from './types';
 
@@ -295,13 +294,4 @@ export function applySimulationAction(
 
   if (device.type === 'contactor') return { project: next, events: [] };
   return propagateTrips(next, now);
-}
-
-export function isDeviceTypeSimulated(device: Device): device is
-  | IgaDevice
-  | RcdDevice
-  | McbDevice
-  | ContactorDevice
-  | SpdDevice {
-  return true;
 }

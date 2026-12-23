@@ -1,6 +1,6 @@
 import { deviceModules, getMcbs, getRcds } from './calc';
 import { createId } from './ids';
-import { canFitEnclosure, findFirstFit } from './layout';
+import { canFitEnclosure, findFirstFit, findNearestFreeSlot } from './layout';
 import { rowsForEnclosure, standardCircuitForCode } from './rebt';
 import type {
   BreakerRating,
@@ -222,6 +222,38 @@ export function addDevice(project: Project, type: DeviceType): AddDeviceResult {
   if (!placement) return { ok: false, error: 'noSpace' };
 
   const placed: Device = { ...device, ...placement };
+  const next = touch(project, {
+    devices: [...project.devices, placed],
+    simulation: {
+      ...project.simulation,
+      switches: { ...project.simulation.switches, [placed.id]: 'on' },
+    },
+  });
+  return { ok: true, project: next, device: placed };
+}
+
+/**
+ * Adds a device on a specific rail, snapping to the nearest free gap around
+ * the requested module. Used by drag-and-drop from the library.
+ */
+export function addDeviceAt(
+  project: Project,
+  type: DeviceType,
+  rail: number,
+  desiredSlot: number,
+): AddDeviceResult {
+  const device = buildNewDevice(project, type);
+  const rows = rowsForEnclosure(project.enclosureModules);
+  const slot = findNearestFreeSlot(
+    project.devices,
+    rows,
+    rail,
+    deviceModules(device),
+    desiredSlot,
+  );
+  if (slot === null) return { ok: false, error: 'noSpace' };
+
+  const placed: Device = { ...device, rail, slot };
   const next = touch(project, {
     devices: [...project.devices, placed],
     simulation: {
