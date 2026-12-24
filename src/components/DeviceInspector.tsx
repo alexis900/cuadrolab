@@ -1,6 +1,16 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
-import { calculateCircuit, deviceModules, getMcbs } from '../domain/calc';
-import { rowsForEnclosure } from '../domain/rebt';
+import {
+  calculateCircuit,
+  deviceModules,
+  getMcbs,
+  recommendedSection,
+} from '../domain/calc';
+import {
+  INSULATIONS,
+  INSTALLATION_METHODS,
+  PHASES,
+  rowsForEnclosure,
+} from '../domain/rebt';
 import type {
   Analysis,
   BreakerRating,
@@ -46,6 +56,7 @@ interface DeviceInspectorProps {
   onDuplicate: (deviceId: string) => void;
   onDelete: (deviceId: string) => void;
   onSetCircuitRcd: (mcbId: string, rcdId: string | null) => void;
+  onApplyRecommendedSection: (mcbId: string) => void;
   onClose: () => void;
 }
 
@@ -422,6 +433,34 @@ function RcdForm({
             </select>
           </Field>
         </div>
+        <div className="solar-checkboxes">
+          <label className="solar-checkbox-row">
+            <input
+              type="checkbox"
+              className="checkbox"
+              checked={device.selective}
+              onChange={(event) => onUpdate({ ...device, selective: event.target.checked })}
+            />
+            <span>
+              {t('field.selective')}
+              <small className="field-hint">{t('field.selectiveHint')}</small>
+            </span>
+          </label>
+          <label className="solar-checkbox-row">
+            <input
+              type="checkbox"
+              className="checkbox"
+              checked={device.dcLeakage6mA}
+              onChange={(event) =>
+                onUpdate({ ...device, dcLeakage6mA: event.target.checked })
+              }
+            />
+            <span>
+              {t('field.dcLeakage6mA')}
+              <small className="field-hint">{t('field.dcLeakageHint')}</small>
+            </span>
+          </label>
+        </div>
       </section>
 
       <section className="form-section">
@@ -473,11 +512,13 @@ function McbForm({
   device,
   onUpdate,
   onMoveToRow,
+  onApplyRecommendedSection,
 }: {
   project: Project;
   device: McbDevice;
   onUpdate: (device: Device) => void;
   onMoveToRow: (deviceId: string, rail: number, slot: number) => void;
+  onApplyRecommendedSection: (mcbId: string) => void;
 }) {
   const { locale, t, formatNumber } = useI18n();
   const currentName = mcbName(device, locale, t);
@@ -486,6 +527,7 @@ function McbForm({
   const rows = rowsForEnclosure(project.enclosureModules);
   const rcds = project.devices.filter((item): item is RcdDevice => item.type === 'rcd');
   const calc = calculateCircuit(device);
+  const recommended = recommendedSection(device);
   const ibOk = calc.current <= device.rating + 0.001;
   const izOk = device.rating <= calc.ampacity + 0.001;
   const dropOk = calc.dropPercent <= calc.dropLimitPercent + 0.001;
@@ -619,6 +661,7 @@ function McbForm({
             >
               <option value="B">B</option>
               <option value="C">C</option>
+              <option value="D">D</option>
             </select>
           </Field>
           <Field label={t('field.breakingCapacity')}>
@@ -638,6 +681,15 @@ function McbForm({
                 </option>
               ))}
             </select>
+          </Field>
+          <Field label={t('field.motorStart')} hint={t('field.motorStartHint')}>
+            <NumberInput
+              value={device.motorStartFactor}
+              min={1}
+              max={8}
+              step={0.5}
+              onChange={(value) => onUpdate({ ...device, motorStartFactor: value })}
+            />
           </Field>
         </div>
       </section>
@@ -689,6 +741,102 @@ function McbForm({
               onChange={(value) => onUpdate({ ...device, cosPhi: value })}
             />
           </Field>
+          <Field label={t('field.installationMethod')}>
+            <select
+              className="input"
+              value={device.installationMethod}
+              onChange={(event) =>
+                onUpdate({
+                  ...device,
+                  installationMethod: event.target
+                    .value as McbDevice['installationMethod'],
+                })
+              }
+            >
+              {INSTALLATION_METHODS.map((method) => (
+                <option key={method} value={method}>
+                  {method}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t('field.insulation')}>
+            <select
+              className="input"
+              value={device.insulation}
+              onChange={(event) =>
+                onUpdate({
+                  ...device,
+                  insulation: event.target.value as McbDevice['insulation'],
+                })
+              }
+            >
+              {INSULATIONS.map((insulation) => (
+                <option key={insulation} value={insulation}>
+                  {insulation}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t('field.grouping')}>
+            <NumberInput
+              value={device.grouping}
+              min={1}
+              max={6}
+              step={1}
+              onChange={(value) =>
+                onUpdate({ ...device, grouping: Math.round(value) })
+              }
+            />
+          </Field>
+          <Field label={t('field.ambientTemp')}>
+            <NumberInput
+              value={device.ambientTempC}
+              min={10}
+              max={60}
+              step={1}
+              suffix="°C"
+              onChange={(value) => onUpdate({ ...device, ambientTempC: value })}
+            />
+          </Field>
+          {project.system === 'tri' && device.phaseSystem === 'mono' ? (
+            <Field label={t('field.phase')}>
+              <select
+                className="input"
+                value={device.phase}
+                onChange={(event) =>
+                  onUpdate({ ...device, phase: event.target.value as McbDevice['phase'] })
+                }
+              >
+                {PHASES.map((phase) => (
+                  <option key={phase} value={phase}>
+                    {phase}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
+        </div>
+        <div className="recommended-section-row">
+          {!recommended ? (
+            <span className="field-hint">{t('inspector.recommendedSectionNone')}</span>
+          ) : recommended.changed ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onApplyRecommendedSection(device.id)}
+            >
+              {t('inspector.useRecommendedSection', {
+                section: formatNumber(recommended.section),
+              })}
+            </button>
+          ) : (
+            <span className="field-hint">
+              {t('inspector.recommendedSectionCurrent', {
+                section: formatNumber(recommended.section),
+              })}
+            </span>
+          )}
         </div>
       </section>
 
@@ -798,7 +946,20 @@ function SpdForm({
           </Field>
         </div>
         <Field label={t('field.spdType')}>
-          <div className="input input-static">{t('inspector.spdTypeValue')}</div>
+          <select
+            className="input"
+            value={device.spdType}
+            onChange={(event) =>
+              onUpdate({
+                ...device,
+                spdType: Number(event.target.value) as SpdDevice['spdType'],
+              })
+            }
+          >
+            <option value={1}>{t('spd.type1')}</option>
+            <option value={2}>{t('spd.type2')}</option>
+            <option value={3}>{t('spd.type3')}</option>
+          </select>
         </Field>
         <div className="field-grid">
           <Field label={t('field.uc')}>
@@ -944,6 +1105,7 @@ export function DeviceInspector({
   onDuplicate,
   onDelete,
   onSetCircuitRcd,
+  onApplyRecommendedSection,
   onClose,
 }: DeviceInspectorProps) {
   const { t, formatNumber } = useI18n();
@@ -955,13 +1117,13 @@ export function DeviceInspector({
       summaryText = `${formatNumber(device.rating)} A · ${device.poles}P · ${formatNumber(device.breakingCapacity)} kA · ${modules} M`;
       break;
     case 'rcd':
-      summaryText = `${formatNumber(device.rating)} A · ${device.sensitivity} mA · ${device.rcdType} · ${device.poles}P · ${modules} M`;
+      summaryText = `${formatNumber(device.rating)} A · ${device.sensitivity} mA · ${device.rcdType}${device.selective ? ' S' : ''}${device.dcLeakage6mA ? ' 6mA' : ''} · ${device.poles}P · ${modules} M`;
       break;
     case 'mcb':
       summaryText = `${t('deviceTypes.mcb')} · ${formatNumber(device.rating)} A · ${device.curve} · ${formatNumber(device.section)} mm² · ${device.phaseSystem === 'tri' ? '4P' : '2P'}`;
       break;
     case 'spd':
-      summaryText = `${t('inspector.spdTypeValue')} · ${device.poles}P · ${modules} M`;
+      summaryText = `${t(`spd.type${device.spdType}`)} · ${device.poles}P · ${modules} M`;
       break;
     case 'contactor':
       summaryText = `${formatNumber(device.rating)} A · ${device.poles}P · ${modules} M`;
@@ -1000,6 +1162,7 @@ export function DeviceInspector({
           device={device}
           onUpdate={onUpdate}
           onMoveToRow={onMoveToRow}
+          onApplyRecommendedSection={onApplyRecommendedSection}
         />
       ) : null}
       {device.type === 'spd' ? (

@@ -1,14 +1,18 @@
 import {
-  AMPACITY_B1_PVC,
   CABLE_REACTANCE,
   COPPER_GAMMA,
   MAX_CIRCUITS_PER_RCD,
+  correctedAmpacity,
   nominalVoltage,
+  standardCircuitForCode,
 } from './rebt';
 import type {
   CircuitCalculation,
   Device,
+  InstallationMethod,
+  Insulation,
   McbDevice,
+  PhaseId,
   Project,
   RcdDevice,
   Section,
@@ -36,9 +40,22 @@ export function circuitCurrent(circuit: Pick<McbDevice, 'power' | 'cosPhi' | 'ph
   return circuit.power / (nominalVoltage('mono') * cosPhi);
 }
 
-export function ampacityFor(section: Section, phaseSystem: SupplySystem): number {
-  const loaded = phaseSystem === 'tri' ? 'three' : 'two';
-  return AMPACITY_B1_PVC[loaded][section];
+export function ampacityFor(
+  section: Section,
+  phaseSystem: SupplySystem,
+  options?: {
+    installationMethod?: InstallationMethod;
+    insulation?: Insulation;
+    grouping?: number;
+    ambientTempC?: number;
+  },
+): number {
+  return correctedAmpacity(section, phaseSystem, {
+    method: options?.installationMethod,
+    insulation: options?.insulation,
+    grouping: options?.grouping,
+    ambientTempC: options?.ambientTempC,
+  });
 }
 
 export interface VoltageDropResult {
@@ -76,7 +93,7 @@ export function calculateCircuit(mcb: McbDevice): CircuitCalculation {
     name: mcb.name,
     nameKey: mcb.nameKey,
     current: circuitCurrent(mcb),
-    ampacity: ampacityFor(mcb.section, mcb.phaseSystem),
+    ampacity: ampacityFor(mcb.section, mcb.phaseSystem, mcb),
     dropVolts: drop.volts,
     dropPercent: drop.percent,
     dropLimitPercent: drop.limitPercent,
@@ -87,7 +104,46 @@ export function calculateCircuit(mcb: McbDevice): CircuitCalculation {
     use: mcb.use,
     phaseSystem: mcb.phaseSystem,
     rcdId: mcb.rcdId,
+    phase: mcb.phase,
+    installationMethod: mcb.installationMethod,
+    insulation: mcb.insulation,
+    grouping: mcb.grouping,
+    ambientTempC: mcb.ambientTempC,
+    motorStartFactor: mcb.motorStartFactor,
   };
+}
+
+const SECTIONS_ASCENDING: readonly Section[] = [1.5, 2.5, 4, 6, 10, 16, 25];
+
+export interface RecommendedSection {
+  section: Section;
+  ampacity: number;
+  dropPercent: number;
+  changed: boolean;
+}
+
+/**
+ * Smallest standard copper section that simultaneously satisfies In ≤ Iz
+ * (with the circuit's installation method, insulation, grouping and ambient
+ * temperature) and the voltage-drop limit for its use.
+ */
+export function recommendedSection(mcb: McbDevice): RecommendedSection | null {
+  const standardMinimum = standardCircuitForCode(mcb.code)?.section ?? 0;
+  for (const section of SECTIONS_ASCENDING) {
+    if (section < standardMinimum) continue;
+    const candidate: McbDevice = { ...mcb, section };
+    const ampacity = ampacityFor(section, candidate.phaseSystem, candidate);
+    const drop = voltageDrop(candidate);
+    if (ampacity + 0.001 >= candidate.rating && drop.percent <= drop.limitPercent + 0.001) {
+      return {
+        section,
+        ampacity,
+        dropPercent: drop.percent,
+        changed: section !== mcb.section,
+      };
+    }
+  }
+  return null;
 }
 
 export function getMcbs(project: Project): McbDevice[] {
@@ -106,12 +162,42 @@ export function totalPower(project: Project): number {
   return getMcbs(project).reduce((sum, mcb) => sum + mcb.power, 0);
 }
 
+export type PhaseLoads = Record<PhaseId, number>;
+
 /**
- * Design current at the origin. Three-phase line currents are added
- * arithmetically (conservative hypothesis; phase balancing is not evaluated).
+ * Current per phase at the origin. Single-phase circuits add to their
+ * assigned phase (L1 on single-phase supplies); three-phase circuits add their
+ * line current to all three phases. The demand current is the highest phase.
  */
+export function phaseCurrents(project: Project): PhaseLoads {
+  const loads: PhaseLoads = { L1: 0, L2: 0, L3: 0 };
+  for (const circuit of getCircuits(project)) {
+    if (project.system === 'mono') {
+      loads.L1 += circuit.current;
+    } else if (circuit.phaseSystem === 'tri') {
+      loads.L1 += circuit.current;
+      loads.L2 += circuit.current;
+      loads.L3 += circuit.current;
+    } else {
+      loads[circuit.phase] += circuit.current;
+    }
+  }
+  return loads;
+}
+
+/** Design current at the origin, taken as the most loaded phase. */
 export function demandCurrent(project: Project): number {
-  return getCircuits(project).reduce((sum, circuit) => sum + circuit.current, 0);
+  const loads = phaseCurrents(project);
+  return Math.max(loads.L1, loads.L2, loads.L3);
+}
+
+/** Least loaded phase for a new single-phase circuit on a three-phase supply. */
+export function nextPhase(project: Project): PhaseId {
+  if (project.system === 'mono') return 'L1';
+  const loads = phaseCurrents(project);
+  return (['L1', 'L2', 'L3'] as const).reduce((best, phase) =>
+    loads[phase] < loads[best] ? phase : best,
+  );
 }
 
 export function usedModules(project: Project): number {

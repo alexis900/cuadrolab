@@ -1,4 +1,10 @@
-import type { Analysis, Device, Project, ProjectSettingsPatch } from '../domain/types';
+import type {
+  Analysis,
+  Device,
+  Project,
+  ProjectSettingsPatch,
+  SettingsSection,
+} from '../domain/types';
 import { useI18n } from '../i18n';
 import { CompliancePanel } from './CompliancePanel';
 import { DeviceInspector } from './DeviceInspector';
@@ -19,8 +25,11 @@ interface InspectorProps {
   onDuplicateDevice: (deviceId: string) => void;
   onDeleteDevice: (deviceId: string) => void;
   onSetCircuitRcd: (mcbId: string, rcdId: string | null) => void;
+  onApplyRecommendedSection: (mcbId: string) => void;
   onClearSelection: () => void;
   onOpenDevice: (deviceId: string) => void;
+  onOpenSettings: (section: SettingsSection) => void;
+  settingsFocus: { section: SettingsSection; nonce: number } | null;
 }
 
 export function Inspector({
@@ -35,8 +44,11 @@ export function Inspector({
   onDuplicateDevice,
   onDeleteDevice,
   onSetCircuitRcd,
+  onApplyRecommendedSection,
   onClearSelection,
   onOpenDevice,
+  onOpenSettings,
+  settingsFocus,
 }: InspectorProps) {
   const { t } = useI18n();
   const issueCount = analysis.counts.fail + analysis.counts.warn;
@@ -95,6 +107,7 @@ export function Inspector({
             project={project}
             analysis={analysis}
             onOpenDevice={onOpenDevice}
+            onOpenSettings={onOpenSettings}
           />
         ) : selectedDevice ? (
           <DeviceInspector
@@ -106,10 +119,16 @@ export function Inspector({
             onDuplicate={onDuplicateDevice}
             onDelete={onDeleteDevice}
             onSetCircuitRcd={onSetCircuitRcd}
+            onApplyRecommendedSection={onApplyRecommendedSection}
             onClose={onClearSelection}
           />
         ) : (
-          <SettingsPanel project={project} onUpdateSettings={onUpdateSettings} />
+          <SettingsPanel
+            project={project}
+            onUpdateSettings={onUpdateSettings}
+            focusSection={settingsFocus?.section ?? null}
+            focusNonce={settingsFocus?.nonce ?? 0}
+          />
         )}
       </div>
     </aside>

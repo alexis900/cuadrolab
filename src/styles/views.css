@@ -325,7 +325,7 @@
 .report-brand small {
   display: block;
   margin-top: 2px;
-  color: #6c7886;
+  color: #5a6776;
   font-family: var(--font-mono);
   font-size: 8.6px;
   letter-spacing: 0.11em;
@@ -600,7 +600,7 @@
   border: 1px dashed #d5cfc2;
   border-radius: 8px;
   background: #faf8f3;
-  color: #6b7886;
+  color: #5a6776;
   font-size: 11.8px;
   text-align: center;
 }
@@ -627,7 +627,7 @@
   margin-top: 22px;
   padding-top: 12px;
   border-top: 2px solid #182635;
-  color: #6c7886;
+  color: #5a6776;
   font-family: var(--font-mono);
   font-size: 8.8px;
   letter-spacing: 0.02em;
@@ -3932,5 +3932,539 @@
   .solar-disabled {
     min-height: 360px;
     padding: 24px 16px;
+  }
+}
+
+/* ==========================================================================
+   Solar diagram, groups and battery
+   ========================================================================== */
+
+.solar-diagram-wrap {
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  scrollbar-width: thin;
+}
+
+.solar-diagram-svg {
+  display: block;
+  width: 100%;
+  min-width: 760px;
+  height: auto;
+}
+
+.solar-export {
+  display: flex;
+  gap: 6px;
+}
+
+.solar-optimal-tilt,
+.solar-add-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--line));
+  border-radius: 9px;
+  background: var(--yellow-soft);
+  color: var(--amber);
+  font-size: 11px;
+  font-weight: 600;
+  transition: background-color 0.15s ease;
+}
+
+.solar-optimal-tilt:hover,
+.solar-add-group:hover {
+  background: color-mix(in srgb, var(--yellow-soft) 65%, var(--surface));
+}
+
+.solar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-2);
+}
+
+.solar-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.solar-group-head strong {
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.solar-group-remove {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--red);
+}
+
+.solar-group-remove:hover {
+  background: var(--red-soft);
+}
+
+/* ==========================================================================
+   Versions and comparison
+   ========================================================================== */
+
+.view-versions {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.versions-view {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 2px 26px;
+  scrollbar-width: thin;
+}
+
+.versions-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.versions-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.versions-save-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.versions-save-row .field {
+  flex: 1;
+}
+
+.versions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.versions-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-2);
+}
+
+.versions-item > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.versions-item strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 11.8px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.versions-item span {
+  color: var(--muted);
+  font-size: 9.6px;
+}
+
+.versions-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.versions-selectors {
+  margin-bottom: 2px;
+}
+
+.versions-metrics td,
+.versions-metrics th {
+  font-size: 10.4px;
+}
+
+.versions-metrics .report-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.versions-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.versions-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.versions-diff-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: 10.6px;
+  line-height: 1.4;
+}
+
+.versions-diff-row .report-pill {
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Tour and presentation mode
+   ========================================================================== */
+
+.tour-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tour-progress {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.tour-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.tour-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.tour-dot.active {
+  width: 22px;
+  background: var(--accent);
+}
+
+.tour-step {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
+}
+
+.tour-step h3 {
+  margin: 0 0 5px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.tour-step p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.tour-actions {
+  align-items: center;
+}
+
+.tour-action-spacer {
+  flex: 1;
+}
+
+.presentation-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--amber) 30%, var(--line));
+  background: var(--yellow-soft);
+  color: var(--amber);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.presentation-banner .btn {
+  margin-left: auto;
+  height: 28px;
+}
+
+.presentation-mode .library-panel,
+.presentation-mode .inspector-panel {
+  display: none;
+}
+
+.presentation-mode .design-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.presentation-mode .board-title {
+  font-size: 30px;
+}
+
+.presentation-mode .solar-title,
+.presentation-mode .view-tab span {
+  letter-spacing: 0;
+}
+
+/* ==========================================================================
+   Report cover, index, budget and signatures
+   ========================================================================== */
+
+.report-cover {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 34px;
+  min-height: 720px;
+  padding: 12px 6px 20px;
+  break-after: page;
+}
+
+.report-cover-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.report-cover-title {
+  max-width: 560px;
+  color: var(--ink);
+  font-size: 36px;
+  font-weight: 720;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+
+.report-cover-project {
+  margin: 0;
+  color: var(--muted);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.report-cover-meta {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.report-cover-ref {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.report-index {
+  padding: 8px 6px 26px;
+  break-after: page;
+}
+
+.report-index h2 {
+  margin: 0 0 14px;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.report-index ol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 22px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.report-budget-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: min(360px, 100%);
+  margin: 12px 0 0 auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.report-budget-summary > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  color: var(--muted);
+  font-size: 10.4px;
+}
+
+.report-budget-summary dt,
+.report-budget-summary dd {
+  margin: 0;
+}
+
+.report-budget-summary dd {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.report-budget-total {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-weight: 700;
+}
+
+.report-budget-total dt,
+.report-budget-total dd {
+  color: var(--ink) !important;
+  font-size: 12px !important;
+}
+
+.report-signatures {
+  padding: 20px 6px 8px;
+  break-inside: avoid;
+}
+
+.report-signatures h2 {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.report-signature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.report-signature-box {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 10.4px;
+  break-inside: avoid;
+}
+
+.report-signature-box h3 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.report-signature-box p {
+  margin: 0 0 4px;
+}
+
+.report-signature-line {
+  height: 34px;
+  margin: 6px 0 5px;
+  border-bottom: 1px solid var(--ink-2);
+}
+
+.rebt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.recommended-section-row {
+  margin-top: 2px;
+}
+
+.recommended-section-row .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.statusbar-warning {
+  color: var(--red);
+  font-weight: 650;
+}
+
+@media (max-width: 980px) {
+  .view-versions {
+    height: auto;
+    overflow: visible;
+  }
+
+  .versions-view {
+    height: auto;
+    overflow: visible;
+    padding-bottom: 16px;
+  }
+
+  .versions-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media print {
+  .report-cover,
+  .report-index {
+    break-after: page;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .report-cover {
+    min-height: 250mm;
+  }
+
+  .report-signature-line {
+    border-bottom-color: #263544;
   }
 }

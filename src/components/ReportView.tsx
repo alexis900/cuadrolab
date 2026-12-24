@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { buildBudget } from '../domain/budget';
 import { deviceModules, getMcbs } from '../domain/calc';
 import { analyzeShortCircuit, estimateEarthResistance } from '../domain/powerSystem';
 import { rowsForEnclosure } from '../domain/rebt';
@@ -20,6 +21,11 @@ import {
   downloadBomXlsx,
 } from '../utils/exportBom';
 import {
+  buildBudgetTable,
+  downloadBudgetCsv,
+  downloadBudgetXlsx,
+} from '../utils/exportBudget';
+import {
   CircleCheck,
   Download,
   FuseBox,
@@ -39,6 +45,16 @@ const CATEGORY_ORDER: CheckCategory[] = [
   'earthing',
   'practice',
 ];
+
+const SECTION_KEYS = [
+  'report.section.installation',
+  'report.section.loads',
+  'report.section.solar',
+  'report.section.compliance',
+  'report.section.materials',
+  'report.section.budget',
+  'report.section.notes',
+] as const;
 
 function byPosition<T extends Device>(devices: T[]): T[] {
   return [...devices].sort((a, b) => a.rail - b.rail || a.slot - b.slot);
@@ -114,7 +130,17 @@ export function ReportView({ project, analysis }: ReportViewProps) {
   });
 
   const bomTable = buildBomTable(project, locale, t, formatNumber);
+  const budget = buildBudget(project);
+  const budgetTable = buildBudgetTable(project, locale, t, formatNumber);
   const solarAnalysis = project.solar.enabled ? analyzeSolar(project.solar) : null;
+  const documentRef = `CL-${project.createdAt.slice(0, 10).replace(/-/g, '')}-${project.id.slice(-4).toUpperCase()}`;
+  const money = (value: number) =>
+    formatNumber(value, {
+      style: 'currency',
+      currency: 'EUR',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
   const shortCircuit = analyzeShortCircuit(project);
   const earthResistance = estimateEarthResistance(
     project.earthResistivityOhmM,
@@ -136,6 +162,65 @@ export function ReportView({ project, analysis }: ReportViewProps) {
   return (
     <div className="report-view">
       <article className="report-sheet">
+        <section className="report-cover" aria-label={t('report.title')}>
+          <div className="report-brand">
+            <span className="report-logo" aria-hidden="true">
+              <FuseBox size={24} />
+            </span>
+            <span>
+              <strong>CuadroLab</strong>
+              <small>{t('report.kicker')}</small>
+            </span>
+          </div>
+          <div className="report-cover-main">
+            <p className="report-kicker">{t('report.kicker')}</p>
+            <div className="report-cover-title">{t('report.title')}</div>
+            <p className="report-cover-project">{projectName}</p>
+            <span className={`report-status report-status-${analysis.status}`}>
+              {statusIcon}
+              {t(`report.compliance.${analysis.status}`)}
+            </span>
+          </div>
+          <dl className="report-meta report-cover-meta">
+            <div>
+              <dt>{t('report.cover.document')}</dt>
+              <dd>{documentRef}</dd>
+            </div>
+            <div>
+              <dt>{t('report.cover.date')}</dt>
+              <dd>{generated}</dd>
+            </div>
+            <div>
+              <dt>{t('report.cover.client')}</dt>
+              <dd>{project.clientName || t('report.cover.unassigned')}</dd>
+            </div>
+            <div>
+              <dt>{t('report.cover.installer')}</dt>
+              <dd>{project.installerName || t('report.cover.unassigned')}</dd>
+            </div>
+            <div>
+              <dt>{t('report.cover.license')}</dt>
+              <dd>{project.installerLicense || t('report.cover.unassigned')}</dd>
+            </div>
+            {project.clientAddress ? (
+              <div>
+                <dt>{t('settings.clientAddress')}</dt>
+                <dd>{project.clientAddress}</dd>
+              </div>
+            ) : null}
+          </dl>
+          <p className="report-cover-ref">{t('report.documentRef', { ref: documentRef })}</p>
+        </section>
+
+        <section className="report-index">
+          <h2>{t('report.index.title')}</h2>
+          <ol>
+            {SECTION_KEYS.map((key) => (
+              <li key={key}>{t(key)}</li>
+            ))}
+          </ol>
+        </section>
+
         <header className="report-top">
           <div className="report-brand">
             <span className="report-logo" aria-hidden="true">
@@ -321,6 +406,7 @@ export function ReportView({ project, analysis }: ReportViewProps) {
                   <tr>
                     <th>{t('report.table.code')}</th>
                     <th>{t('report.table.name')}</th>
+                    {project.system === 'tri' ? <th>{t('report.table.phase')}</th> : null}
                     <th>{t('report.table.pia')}</th>
                     <th>{t('report.table.curve')}</th>
                     <th>{t('report.table.cable')}</th>
@@ -344,6 +430,9 @@ export function ReportView({ project, analysis }: ReportViewProps) {
                       <tr key={circuit.deviceId}>
                         <td className="mono">{circuit.code}</td>
                         <td>{circuitName}</td>
+                        {project.system === 'tri' ? (
+                          <td className="center">{circuit.phase}</td>
+                        ) : null}
                         <td className="num">{formatNumber(circuit.rating)} A</td>
                         <td className="center">{mcb?.curve ?? 'C'}</td>
                         <td className="num">{formatNumber(circuit.section)} mm²</td>
@@ -365,10 +454,10 @@ export function ReportView({ project, analysis }: ReportViewProps) {
                 </tbody>
                 <tfoot>
                   <tr>
-                    <td colSpan={6}>{t('report.total')}</td>
+                    <td colSpan={project.system === 'tri' ? 7 : 6}>{t('report.total')}</td>
                     <td className="num">{formatNumber(summary.totalPower)} W</td>
                     <td className="num">{formatNumber(summary.demandCurrent)} A</td>
-                    <td colSpan={3} />
+                    <td colSpan={project.system === 'tri' ? 4 : 3} />
                   </tr>
                 </tfoot>
               </table>
@@ -474,6 +563,42 @@ export function ReportView({ project, analysis }: ReportViewProps) {
                     })
                   : t('report.solar.fuseNone')}
               </p>
+              {solarAnalysis.groups.length > 1 || project.solar.shadingPercent > 0 ? (
+                <p className="report-solar-config">
+                  <strong>{t('report.solar.groups')}:</strong>{' '}
+                  {t('report.solar.groupsValue', { count: solarAnalysis.groups.length })}
+                  {' · '}
+                  {t('report.solar.shading', {
+                    shading: formatNumber(project.solar.shadingPercent),
+                  })}
+                </p>
+              ) : null}
+              {project.solar.batteryEnabled ? (
+                <p className="report-solar-config">
+                  <strong>{t('report.solar.battery')}:</strong>{' '}
+                  {t('report.solar.batteryValue', {
+                    capacity: formatNumber(project.solar.batteryCapacityKwh, {
+                      maximumFractionDigits: 1,
+                    }),
+                    efficiency: formatNumber(project.solar.batteryEfficiencyPercent),
+                    cycles: formatNumber(project.solar.batteryCycles),
+                  })}
+                  {' · '}
+                  {t('report.solar.batterySavings', {
+                    savings: formatNumber(solarAnalysis.batterySavingsEur, {
+                      maximumFractionDigits: 0,
+                    }),
+                    payback:
+                      solarAnalysis.batteryPaybackYears !== null
+                        ? t('report.solar.batteryPayback', {
+                            years: formatNumber(solarAnalysis.batteryPaybackYears, {
+                              maximumFractionDigits: 1,
+                            }),
+                          })
+                        : '',
+                  })}
+                </p>
+              ) : null}
             </>
           )}
         </section>
@@ -587,6 +712,91 @@ export function ReportView({ project, analysis }: ReportViewProps) {
           )}
         </section>
 
+        <section className="report-section">
+          <div className="report-section-head">
+            <h2>{t('report.section.budget')}</h2>
+            <div className="report-export no-print">
+              <button
+                type="button"
+                className="report-export-btn"
+                aria-label={t('budget.exportCsv')}
+                title={t('budget.exportCsv')}
+                onClick={() => downloadBudgetCsv(budgetTable, projectName)}
+              >
+                <Download size={14} />
+                CSV
+              </button>
+              <button
+                type="button"
+                className="report-export-btn"
+                aria-label={t('budget.exportExcel')}
+                title={t('budget.exportExcel')}
+                onClick={() =>
+                  downloadBudgetXlsx(budgetTable, t('budget.sheetName'), projectName)
+                }
+              >
+                <Download size={14} />
+                Excel
+              </button>
+            </div>
+          </div>
+          <div className="report-table-wrap">
+            <table className="report-table report-table-budget">
+              <thead>
+                <tr>
+                  <th>{t('budget.table.concept')}</th>
+                  <th>{t('budget.table.qty')}</th>
+                  <th>{t('budget.table.unit')}</th>
+                  <th>{t('budget.table.unitPrice')}</th>
+                  <th>{t('budget.table.total')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {budget.lines.map((line) => (
+                  <tr key={line.id}>
+                    <td>{t(line.conceptKey, line.params)}</td>
+                    <td className="num">{formatNumber(line.quantity)}</td>
+                    <td>{t(`budget.unit.${line.unit}`)}</td>
+                    <td className="num">{money(line.unitPriceEur)}</td>
+                    <td className="num">{money(line.totalEur)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <dl className="report-budget-summary">
+            <div>
+              <dt>{t('budget.materials')}</dt>
+              <dd>{money(budget.materialsSubtotalEur)}</dd>
+            </div>
+            <div>
+              <dt>{t('budget.labor')}</dt>
+              <dd>{money(budget.laborSubtotalEur)}</dd>
+            </div>
+            <div>
+              <dt>{t('budget.subtotal')}</dt>
+              <dd>{money(budget.subtotalEur)}</dd>
+            </div>
+            <div>
+              <dt>{t('budget.margin', { percent: formatNumber(budget.marginPercent) })}</dt>
+              <dd>{money(budget.marginEur)}</dd>
+            </div>
+            <div>
+              <dt>{t('budget.base')}</dt>
+              <dd>{money(budget.baseEur)}</dd>
+            </div>
+            <div>
+              <dt>{t('budget.vat', { percent: formatNumber(budget.vatPercent) })}</dt>
+              <dd>{money(budget.vatEur)}</dd>
+            </div>
+            <div className="report-budget-total">
+              <dt>{t('budget.total')}</dt>
+              <dd>{money(budget.totalEur)}</dd>
+            </div>
+          </dl>
+          <p className="report-solar-config">{t('budget.note')}</p>
+        </section>
+
         <section className="report-section report-notes">
           <h2>{t('report.section.notes')}</h2>
           <p>{t('report.note.assumptions')}</p>
@@ -595,8 +805,43 @@ export function ReportView({ project, analysis }: ReportViewProps) {
           <p>{t('report.note.data')}</p>
         </section>
 
+        <section className="report-signatures">
+          <h2>{t('report.signatures.title')}</h2>
+          <div className="report-signature-grid">
+            <div className="report-signature-box">
+              <h3>{t('report.signatures.installer')}</h3>
+              <p>
+                {t('report.signatures.name')}:{' '}
+                {project.installerName || t('report.cover.unassigned')}
+              </p>
+              <p>
+                {t('report.signatures.licenseLabel')}:{' '}
+                {project.installerLicense || t('report.cover.unassigned')}
+              </p>
+              <div className="report-signature-line" aria-hidden="true" />
+              <p>{t('report.signatures.signature')}</p>
+              <p>
+                {t('report.signatures.placeDate')}: {generated}
+              </p>
+            </div>
+            <div className="report-signature-box">
+              <h3>{t('report.signatures.client')}</h3>
+              <p>
+                {t('report.signatures.name')}:{' '}
+                {project.clientName || t('report.cover.unassigned')}
+              </p>
+              <div className="report-signature-line" aria-hidden="true" />
+              <p>{t('report.signatures.signature')}</p>
+              <p>
+                {t('report.signatures.placeDate')}: {generated}
+              </p>
+            </div>
+          </div>
+        </section>
+
         <footer className="report-footer">
-          {t('report.footer', { project: projectName, date: generated })}
+          {t('report.footer', { project: projectName, date: generated })} ·{' '}
+          {t('report.documentRef', { ref: documentRef })}
         </footer>
       </article>
     </div>

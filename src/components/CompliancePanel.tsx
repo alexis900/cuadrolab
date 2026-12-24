@@ -1,4 +1,10 @@
-import type { Analysis, CheckCategory, CheckResult, Project } from '../domain/types';
+import type {
+  Analysis,
+  CheckCategory,
+  CheckResult,
+  Project,
+  SettingsSection,
+} from '../domain/types';
 import { useI18n } from '../i18n';
 import { deviceTitle } from '../i18n/display';
 import {
@@ -13,6 +19,7 @@ interface CompliancePanelProps {
   project: Project;
   analysis: Analysis;
   onOpenDevice: (deviceId: string) => void;
+  onOpenSettings: (section: SettingsSection) => void;
 }
 
 const CATEGORY_ORDER: CheckCategory[] = [
@@ -34,10 +41,12 @@ function CheckRow({
   check,
   project,
   onOpenDevice,
+  onOpenSettings,
 }: {
   check: CheckResult;
   project: Project;
   onOpenDevice: (deviceId: string) => void;
+  onOpenSettings: (section: SettingsSection) => void;
 }) {
   const { locale, t } = useI18n();
   const title = t(`checks.${check.id}.title`);
@@ -63,22 +72,41 @@ function CheckRow({
           </span>
         </div>
         <p className="check-message">{message}</p>
-        {target && check.status !== 'pass' ? (
-          <button
-            type="button"
-            className="rebt-open"
-            onClick={() => onOpenDevice(target.id)}
-          >
-            {t('rebt.openDevice', { name: deviceTitle(target, locale, t) })}
-            <span aria-hidden="true">→</span>
-          </button>
+        {check.status !== 'pass' && (target || check.setting) ? (
+          <div className="rebt-actions">
+            {target ? (
+              <button
+                type="button"
+                className="rebt-open"
+                onClick={() => onOpenDevice(target.id)}
+              >
+                {t('rebt.openDevice', { name: deviceTitle(target, locale, t) })}
+                <span aria-hidden="true">→</span>
+              </button>
+            ) : null}
+            {check.setting ? (
+              <button
+                type="button"
+                className="rebt-open"
+                onClick={() => onOpenSettings(check.setting!)}
+              >
+                {t('rebt.openSettings')}
+                <span aria-hidden="true">→</span>
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </li>
   );
 }
 
-export function CompliancePanel({ project, analysis, onOpenDevice }: CompliancePanelProps) {
+export function CompliancePanel({
+  project,
+  analysis,
+  onOpenDevice,
+  onOpenSettings,
+}: CompliancePanelProps) {
   const { t, formatNumber } = useI18n();
   const { checks, counts, status, score } = analysis;
 
@@ -153,6 +181,7 @@ export function CompliancePanel({ project, analysis, onOpenDevice }: ComplianceP
                 check={check}
                 project={project}
                 onOpenDevice={onOpenDevice}
+                onOpenSettings={onOpenSettings}
               />
             ))}
           </ul>
@@ -183,6 +212,7 @@ export function CompliancePanel({ project, analysis, onOpenDevice }: ComplianceP
                       check={check}
                       project={project}
                       onOpenDevice={onOpenDevice}
+                      onOpenSettings={onOpenSettings}
                     />
                   ))}
                 </ul>

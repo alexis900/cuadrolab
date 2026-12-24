@@ -5,23 +5,45 @@ import type { Project } from '../domain/types';
 import { hasTranslation, translate, type Locale } from './index';
 import { en } from './locales/en';
 import { es } from './locales/es';
+import { pt } from './locales/pt';
 
-const LOCALES: Locale[] = ['es', 'en'];
+const LOCALES: Locale[] = ['es', 'en', 'pt'];
+const CATALOGS: Record<Locale, Record<string, string>> = { es, en, pt };
 
 function project(overrides: Partial<Project> = {}): Project {
   return { ...createProjectFromTemplate('elevated', new Date('2026-01-01T00:00:00Z')), ...overrides };
 }
 
 describe('translation catalogs', () => {
-  it('keeps exactly the same keys in Spanish and English', () => {
+  it('keeps exactly the same keys in Spanish, English and Portuguese', () => {
     const esKeys = Object.keys(es).sort();
-    const enKeys = Object.keys(en).sort();
-    expect(enKeys).toEqual(esKeys);
-    expect(esKeys.length).toBeGreaterThan(300);
-    for (const key of esKeys) {
-      expect((es as Record<string, string>)[key]?.trim().length).toBeGreaterThan(0);
-      expect((en as Record<string, string>)[key]?.trim().length).toBeGreaterThan(0);
+    expect(esKeys.length).toBeGreaterThan(1000);
+    for (const locale of LOCALES) {
+      const keys = Object.keys(CATALOGS[locale]).sort();
+      expect(keys, locale).toEqual(esKeys);
+      for (const key of esKeys) {
+        expect(CATALOGS[locale][key]?.trim().length, `${locale} ${key}`).toBeGreaterThan(0);
+      }
     }
+    // The Portuguese catalog is genuinely localised (not a copy of Spanish/English).
+    expect(pt['tour.title']).not.toBe(es['tour.title']);
+    expect(pt['tour.title']).not.toBe(en['tour.title']);
+  });
+
+  it('formats Portuguese numbers, plurals and nested keys', () => {
+    expect(
+      translate('pt', 'calc.dropValue', { drop: 1.25, volts: 2.5 }),
+    ).toContain('1,25');
+    expect(translate('pt', 'templates.circuits', { count: 5 })).toContain('5');
+    const nested = translate('pt', 'checks.dwelling.power.pass', {
+      total: 9200,
+      min: 9200,
+      grade: '@grades.elevated',
+    });
+    expect(nested).not.toMatch(/\{\w+\}/);
+    expect(translate('pt', 'checks.rcd.coverage.fail', { circuits: ['C1', 'C2'] })).not.toMatch(
+      /\{\w+\}/,
+    );
   });
 
   it('interpolates named parameters with locale-aware number formatting', () => {

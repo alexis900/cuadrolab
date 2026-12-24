@@ -2,7 +2,15 @@ import type { SaveState } from '../state/useWorkspace';
 import { useI18n } from '../i18n';
 import { ShieldCheck } from './IconMCP';
 
-export function StatusBar({ saveState, online }: { saveState: SaveState; online: boolean }) {
+export function StatusBar({
+  saveState,
+  online,
+  storageError = false,
+}: {
+  saveState: SaveState;
+  online: boolean;
+  storageError?: boolean;
+}) {
   const { t } = useI18n();
   return (
     <footer className="statusbar">
@@ -13,7 +21,13 @@ export function StatusBar({ saveState, online }: { saveState: SaveState; online:
       <span className="statusbar-sep" aria-hidden="true">
         ·
       </span>
-      <span className="statusbar-note">{t('projects.localNote')}</span>
+      {storageError ? (
+        <span className="statusbar-note statusbar-warning" role="alert">
+          {t('statusbar.storageFull')}
+        </span>
+      ) : (
+        <span className="statusbar-note">{t('projects.localNote')}</span>
+      )}
       <span className="statusbar-spacer" />
       {!online ? (
         <span className="statusbar-offline" role="status">

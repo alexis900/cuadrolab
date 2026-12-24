@@ -31,7 +31,7 @@ export const RECOMMENDED_EARTH_RESISTANCE_OHM = 37;
 /** Maximum touch voltage used by ITC-BT-24 for TT systems (V). */
 export const EARTH_CONTACT_VOLTAGE_LIMIT = 50;
 /** Instantaneous magnetic trip multiples for domestic MCB curves. */
-export const MAGNETIC_TRIP_FACTOR: Record<Curve, number> = { B: 5, C: 10 };
+export const MAGNETIC_TRIP_FACTOR: Record<Curve, number> = { B: 5, C: 10, D: 20 };
 
 /**
  * Minimum protective conductor section for a phase conductor (ITC-BT-18,

@@ -4,6 +4,7 @@ import {
   SOLAR_ZONES,
   analyzeSolar,
   createDefaultSolarConfig,
+  optimalTiltForZone,
 } from './solar';
 import { encodeProjectLink, parseProjectLink } from './deepLink';
 import { createProjectFromTemplate } from './templates';
@@ -185,14 +186,146 @@ describe('solar PV self-consumption engine', () => {
     expect(undersized?.status).toBe('warn');
   });
 
-  it('fails when DC or AC protections are missing', () => {
-    const noDc = analyzeSolar(enabledConfig({ dcProtections: false }));
-    expect(noDc.checks.find((item) => item.id === 'solar.dcProtections')?.status).toBe('fail');
-    expect(noDc.status).toBe('fail');
+  it('checks numeric DC and AC protections against the design currents', () => {
+    const noIsolator = analyzeSolar(enabledConfig({ dcIsolatorCurrentA: 0 }));
+    expect(noIsolator.checks.find((item) => item.id === 'solar.dcProtections')?.status).toBe(
+      'fail',
+    );
+    expect(noIsolator.status).toBe('fail');
 
-    const noAc = analyzeSolar(enabledConfig({ acProtections: false }));
-    expect(noAc.checks.find((item) => item.id === 'solar.acProtections')?.status).toBe('fail');
+    const weakIsolator = analyzeSolar(enabledConfig({ dcIsolatorCurrentA: 10 }));
+    expect(
+      weakIsolator.checks.find((item) => item.id === 'solar.dcProtections')?.status,
+    ).toBe('fail');
+
+    const weakSpd = analyzeSolar(enabledConfig({ dcSpdImaxKa: 10 }));
+    expect(weakSpd.checks.find((item) => item.id === 'solar.dcProtections')?.status).toBe(
+      'fail',
+    );
+
+    const noAc = analyzeSolar(enabledConfig({ acBreakerRatingA: 0 }));
+    expect(noAc.checks.find((item) => item.id === 'solar.acProtections')?.status).toBe(
+      'fail',
+    );
     expect(noAc.status).toBe('fail');
+
+    const weakAc = analyzeSolar(enabledConfig({ acBreakerRatingA: 12 }));
+    expect(weakAc.checks.find((item) => item.id === 'solar.acProtections')?.status).toBe(
+      'fail',
+    );
+  });
+
+  it('simulates battery storage and compares savings and payback', () => {
+    const without = analyzeSolar(enabledConfig({ dailyConsumptionKwh: 10 }));
+    const withBattery = analyzeSolar(
+      enabledConfig({
+        dailyConsumptionKwh: 10,
+        batteryEnabled: true,
+        batteryCapacityKwh: 10,
+        batteryEfficiencyPercent: 90,
+        batteryCycles: 6000,
+        batteryInvestmentEur: 4000,
+      }),
+    );
+    expect(withBattery.selfConsumedKwh).toBeGreaterThan(without.selfConsumedKwh);
+    expect(withBattery.surplusKwh).toBeLessThan(without.surplusKwh);
+    expect(withBattery.gridImportKwh).toBeLessThan(without.gridImportKwh);
+    expect(withBattery.batteryDischargedKwh).toBeGreaterThan(0);
+    expect(withBattery.batteryCyclesPerYear).toBeGreaterThan(0);
+    expect(withBattery.batteryLifetimeYears).toBeGreaterThan(0);
+    expect(withBattery.batterySavingsEur).toBeGreaterThan(0);
+    expect(withBattery.batteryPaybackYears).toBeGreaterThan(0);
+    expect(withBattery.savingsWithoutBatteryEur).toBeCloseTo(
+      without.savingsWithoutBatteryEur,
+      6,
+    );
+    expect(withBattery.annualSavingsEur).toBeGreaterThan(
+      withBattery.savingsWithoutBatteryEur,
+    );
+    expect(withBattery.checks.find((item) => item.id === 'solar.battery')?.status).toBe(
+      'pass',
+    );
+    expect(withBattery.checks).toHaveLength(11);
+    expect(withBattery.hourly.some((point) => (point.batteryKwh ?? 0) > 0)).toBe(true);
+
+    const bad = analyzeSolar(enabledConfig({ batteryEnabled: true, batteryCapacityKwh: 0 }));
+    expect(bad.checks.find((item) => item.id === 'solar.battery')?.status).toBe('fail');
+  });
+
+  it('supports independent string groups, shading and optimal tilt per zone', () => {
+    const base = analyzeSolar(enabledConfig());
+    const shaded = analyzeSolar(enabledConfig({ shadingPercent: 20 }));
+    expect(shaded.annualProductionKwh).toBeCloseTo(base.annualProductionKwh * 0.8, 6);
+    expect(shaded.orientationFactor).toBe(1);
+    expect(shaded.shadingFactor).toBeCloseTo(0.8, 6);
+
+    const twoGroups = analyzeSolar(
+      enabledConfig({
+        extraGroups: [
+          {
+            modulesPerString: 6,
+            strings: 1,
+            orientation: 'east',
+            tiltDegrees: 15,
+            shadingPercent: 10,
+          },
+        ],
+      }),
+    );
+    expect(twoGroups.totalModules).toBe(12);
+    expect(twoGroups.installedKwp).toBeCloseTo(5.4, 6);
+    expect(twoGroups.groups).toHaveLength(2);
+    expect(twoGroups.groups[1]?.orientation).toBe('east');
+    expect(twoGroups.annualProductionKwh).toBeGreaterThan(base.annualProductionKwh);
+    expect(twoGroups.annualProductionKwh).toBeLessThan(base.annualProductionKwh * 2);
+    expect(twoGroups.dcAcRatio).toBeCloseTo(1.8, 6);
+    expect(twoGroups.checks.find((item) => item.id === 'solar.dcAcRatio')?.status).toBe(
+      'warn',
+    );
+    // Two parallel strings in the extra group do not require a per-string fuse.
+    expect(twoGroups.checks.find((item) => item.id === 'solar.dcFuse')?.status).toBe(
+      'pass',
+    );
+
+    const parallel = analyzeSolar(
+      enabledConfig({
+        extraGroups: [
+          {
+            modulesPerString: 6,
+            strings: 3,
+            orientation: 'west',
+            tiltDegrees: 30,
+            shadingPercent: 0,
+          },
+        ],
+      }),
+    );
+    expect(
+      parallel.checks.find((item) => item.id === 'solar.dcFuse')?.params.strings,
+    ).toBe(3);
+    expect(parallel.checks.find((item) => item.id === 'solar.dcFuse')?.status).toBe('pass');
+
+    // A string group with too many modules fails the cold Voc check even if the primary passes.
+    const longExtra = analyzeSolar(
+      enabledConfig({
+        extraGroups: [
+          {
+            modulesPerString: 22,
+            strings: 1,
+            orientation: 'south',
+            tiltDegrees: 30,
+            shadingPercent: 0,
+          },
+        ],
+      }),
+    );
+    expect(longExtra.checks.find((item) => item.id === 'solar.vocCold')?.status).toBe('fail');
+    expect(longExtra.status).toBe('fail');
+
+    expect(optimalTiltForZone('madrid')).toBe(30);
+    expect(optimalTiltForZone('seville')).toBe(27);
+    expect(optimalTiltForZone('bilbao')).toBe(33);
+    expect(optimalTiltForZone('corunna')).toBe(33);
   });
 
   it('handles surplus and no-surplus self-consumption modes', () => {
@@ -274,14 +407,34 @@ describe('solar PV self-consumption engine', () => {
   it('has translations for every generated solar check in both locales', () => {
     const scenarios: SolarConfig[] = [
       enabledConfig(),
-      enabledConfig({ modulesPerString: 22, dcProtections: false, maxInputCurrent: 8 }),
+      enabledConfig({
+        modulesPerString: 22,
+        dcIsolatorCurrentA: 0,
+        dcSpdImaxKa: 0,
+        acBreakerRatingA: 0,
+        maxInputCurrent: 8,
+      }),
       enabledConfig({ mode: 'no-surplus', inverterAcKw: 1.5 }),
       enabledConfig({ strings: 3, dcFuseRatingA: 0, dcCableSection: 1.5, dcCableLengthM: 80 }),
       enabledConfig({ strings: 2, dcFuseRatingA: 0 }),
       enabledConfig({ dcFuseRatingA: 100, acCableSection: 1.5, acCableLengthM: 40 }),
       enabledConfig({ dcFuseRatingA: 5 }),
+      enabledConfig({ dcIsolatorCurrentA: 5, dcSpdImaxKa: 5, acBreakerRatingA: 5 }),
+      enabledConfig({ batteryEnabled: true, batteryCapacityKwh: 10 }),
+      enabledConfig({ batteryEnabled: true, batteryCapacityKwh: 0 }),
+      enabledConfig({
+        extraGroups: [
+          {
+            modulesPerString: 22,
+            strings: 3,
+            orientation: 'north',
+            tiltDegrees: 0,
+            shadingPercent: 50,
+          },
+        ],
+      }),
     ];
-    const locales: Locale[] = ['es', 'en'];
+    const locales: Locale[] = ['es', 'en', 'pt'];
     for (const scenario of scenarios) {
       for (const item of analyzeSolar(scenario).checks) {
         for (const locale of locales) {
@@ -324,7 +477,18 @@ describe('solar persistence and deep links', () => {
       dailyConsumptionKwh: 14.5,
       electricityPrice: 0.22,
       investmentEur: 7200,
-      dcProtections: false,
+      dcIsolatorCurrentA: 0,
+      acBreakerRatingA: 5,
+      batteryEnabled: true,
+      extraGroups: [
+        {
+          modulesPerString: 5,
+          strings: 2,
+          orientation: 'west',
+          tiltDegrees: 20,
+          shadingPercent: 15,
+        },
+      ],
     };
     const parsed = parseProjectFile(serializeProject(source, 'Solar'));
     expect(parsed.ok).toBe(true);
@@ -343,7 +507,11 @@ describe('solar persistence and deep links', () => {
       orientation: 'upside-down',
       mode: 'magic',
       electricityPrice: 99,
-      dcProtections: 'yes',
+      dcIsolatorCurrentA: 'many',
+      dcSpdImaxKa: 9999,
+      acBreakerRatingA: 'no',
+      batteryEfficiencyPercent: 5,
+      extraGroups: 'nope',
       enabled: 'sí',
     };
     const sanitized = parseProjectFile(JSON.stringify(raw));
@@ -357,8 +525,30 @@ describe('solar persistence and deep links', () => {
     expect(sanitized.project.solar.orientation).toBe(defaults.orientation);
     expect(sanitized.project.solar.mode).toBe(defaults.mode);
     expect(sanitized.project.solar.electricityPrice).toBe(defaults.electricityPrice);
-    expect(sanitized.project.solar.dcProtections).toBe(defaults.dcProtections);
+    expect(sanitized.project.solar.dcIsolatorCurrentA).toBe(defaults.dcIsolatorCurrentA);
+    expect(sanitized.project.solar.dcSpdImaxKa).toBe(defaults.dcSpdImaxKa);
+    expect(sanitized.project.solar.acBreakerRatingA).toBe(defaults.acBreakerRatingA);
+    expect(sanitized.project.solar.batteryEfficiencyPercent).toBe(
+      defaults.batteryEfficiencyPercent,
+    );
+    expect(sanitized.project.solar.extraGroups).toEqual([]);
     expect(sanitized.project.solar.enabled).toBe(defaults.enabled);
+
+    // Legacy boolean protection flags are migrated to numeric ratings.
+    const legacy = JSON.parse(serializeProject(source, 'Legacy solar')) as {
+      solar: Record<string, unknown>;
+    };
+    delete legacy.solar.dcIsolatorCurrentA;
+    delete legacy.solar.dcSpdImaxKa;
+    delete legacy.solar.acBreakerRatingA;
+    legacy.solar.dcProtections = false;
+    legacy.solar.acProtections = true;
+    const migrated = parseProjectFile(JSON.stringify(legacy));
+    expect(migrated.ok).toBe(true);
+    if (!migrated.ok) return;
+    expect(migrated.project.solar.dcIsolatorCurrentA).toBe(0);
+    expect(migrated.project.solar.dcSpdImaxKa).toBe(0);
+    expect(migrated.project.solar.acBreakerRatingA).toBeGreaterThan(0);
   });
 
   it('adds legacy projects without solar data as disabled with defaults', () => {
@@ -381,7 +571,17 @@ describe('solar persistence and deep links', () => {
       zone: 'seville',
       orientation: 'southwest',
       mode: 'no-surplus',
-      dcProtections: false,
+      dcIsolatorCurrentA: 0,
+      batteryEnabled: true,
+      extraGroups: [
+        {
+          modulesPerString: 5,
+          strings: 2,
+          orientation: 'east',
+          tiltDegrees: 20,
+          shadingPercent: 25,
+        },
+      ],
     };
     const link = encodeProjectLink(source, 'project', 'https://alexis900.github.io/cuadrolab/');
     expect(link.length).toBeLessThan(700);
@@ -390,5 +590,8 @@ describe('solar persistence and deep links', () => {
     if (!parsed) return;
     expect(parsed.project.solar).toEqual(source.solar);
     expect(parsed.project.solar.enabled).toBe(true);
+    expect(parsed.project.solar.extraGroups).toHaveLength(1);
+    expect(parsed.project.solar.extraGroups[0]?.orientation).toBe('east');
+    expect(parsed.project.solar.batteryEnabled).toBe(true);
   });
 });

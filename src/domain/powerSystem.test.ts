@@ -151,7 +151,7 @@ describe('earthing checks', () => {
     const analysis = analyzeProject(project);
     expect(analysis.counts.fail).toBe(0);
     expect(analysis.counts.warn).toBe(0);
-    expect(analysis.checks).toHaveLength(31);
+    expect(analysis.checks).toHaveLength(35);
 
     const conductor = analysis.checks.find((item) => item.id === 'earthing.conductor');
     expect(conductor?.status).toBe('pass');
@@ -269,7 +269,7 @@ describe('earthing checks', () => {
     tn.earthResistivityOhmM = 5000;
     scenarios.push(tn);
 
-    const locales: Locale[] = ['es', 'en'];
+    const locales: Locale[] = ['es', 'en', 'pt'];
     const seen = new Set<string>();
     for (const scenario of scenarios) {
       for (const item of analyzeProject(scenario).checks) {
@@ -357,7 +357,7 @@ describe('power settings persistence and deep links', () => {
     expect(mcbs(parsed.project).every((mcb) => mcb.breakingCapacity === 6)).toBe(true);
     const analysis = analyzeProject(parsed.project);
     expect(analysis.status).toBe('pass');
-    expect(analysis.checks).toHaveLength(31);
+    expect(analysis.checks).toHaveLength(35);
   });
 
   it('sanitizes out-of-range power settings and MCB breaking capacities', () => {

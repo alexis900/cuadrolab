@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { calculateCircuit, getMcbs, getRcds } from '../domain/calc';
+import { analyzeSolar } from '../domain/solar';
 import type {
   ContactorDevice,
   Device,
@@ -185,6 +186,7 @@ export function UnifilarView({ project, onGoToDesign }: UnifilarViewProps) {
     if (contactors.length > 0) {
       height = Math.max(height, contactorTop + contactorHeight + 26);
     }
+    if (project.solar.enabled) height += 120;
 
     return {
       iga,
@@ -217,6 +219,8 @@ export function UnifilarView({ project, onGoToDesign }: UnifilarViewProps) {
     contactorTop,
     contactorHeight,
   } = geometry;
+  const solarAnalysis = project.solar.enabled ? analyzeSolar(project.solar) : null;
+  const solarY = height - 106;
 
   const sheetHead = (
     <header className="sheet-head">
@@ -432,6 +436,79 @@ export function UnifilarView({ project, onGoToDesign }: UnifilarViewProps) {
               stroke={COLORS.bus}
               strokeWidth="2.2"
             />
+
+            {/* Solar PV generation branch */}
+            {solarAnalysis ? (
+              <g className="unifilar-solar">
+                <path
+                  d={`M 198 ${solarY + 48} H ${Math.max(220, busX1 - 28)} V ${Y_BUS} H ${busX1}`}
+                  fill="none"
+                  stroke={COLORS.spd}
+                  strokeWidth="1.6"
+                  strokeDasharray="5 3"
+                />
+                <circle cx={busX1} cy={Y_BUS} r="3.6" fill={COLORS.spd} />
+                <rect
+                  x="18"
+                  y={solarY}
+                  width="180"
+                  height="96"
+                  rx="10"
+                  fill="#fff8e6"
+                  stroke={COLORS.spd}
+                  strokeWidth="1.4"
+                />
+                <text
+                  x="30"
+                  y={solarY + 23}
+                  fontFamily="'Space Grotesk Variable', sans-serif"
+                  fontSize="12.5"
+                  fontWeight="700"
+                  fill={COLORS.ink}
+                >
+                  {t('solar.block.generator')}
+                </text>
+                <text
+                  x="30"
+                  y={solarY + 43}
+                  fontFamily="'IBM Plex Mono', monospace"
+                  fontSize="9.5"
+                  fill={COLORS.ink}
+                >
+                  {formatNumber(solarAnalysis.installedKwp, { maximumFractionDigits: 2 })} kWp
+                </text>
+                <text
+                  x="30"
+                  y={solarY + 59}
+                  fontFamily="'IBM Plex Mono', monospace"
+                  fontSize="9.5"
+                  fill={COLORS.muted}
+                >
+                  {formatNumber(project.solar.inverterAcKw, { maximumFractionDigits: 1 })} kW AC
+                </text>
+                {project.solar.batteryEnabled ? (
+                  <text
+                    x="30"
+                    y={solarY + 77}
+                    fontFamily="'IBM Plex Mono', monospace"
+                    fontSize="9"
+                    fill={COLORS.muted}
+                  >
+                    {t('solar.block.battery')} · {formatNumber(project.solar.batteryCapacityKwh, { maximumFractionDigits: 1 })} kWh
+                  </text>
+                ) : (
+                  <text
+                    x="30"
+                    y={solarY + 77}
+                    fontFamily="'IBM Plex Mono', monospace"
+                    fontSize="9"
+                    fill={COLORS.muted}
+                  >
+                    {t('solar.title')}
+                  </text>
+                )}
+              </g>
+            ) : null}
 
             {/* Main busbar */}
             <line

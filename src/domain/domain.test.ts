@@ -302,6 +302,12 @@ describe('REBT compliance engine', () => {
         cosPhi: 1,
         use: 'lighting',
         rcdId: null,
+        installationMethod: 'B1',
+        insulation: 'PVC',
+        grouping: 1,
+        ambientTempC: 40,
+        phase: 'L1',
+        motorStartFactor: 1,
       });
     }
     expect(check(project, 'enclosure.reserve')?.status).toBe('warn');
@@ -336,11 +342,11 @@ describe('REBT compliance engine', () => {
       'commercial',
       'blank',
     ]);
-    expect(analyzeProject(projectFrom('elevated')).checks).toHaveLength(31);
-    expect(analyzeProject(projectFrom('elevated-solar')).checks).toHaveLength(31);
+    expect(analyzeProject(projectFrom('elevated')).checks).toHaveLength(35);
+    expect(analyzeProject(projectFrom('elevated-solar')).checks).toHaveLength(35);
     expect(projectFrom('elevated-solar').solar.enabled).toBe(true);
-    expect(analyzeProject(projectFrom('basic')).checks).toHaveLength(31);
-    expect(analyzeProject(projectFrom('commercial')).checks).toHaveLength(25);
+    expect(analyzeProject(projectFrom('basic')).checks).toHaveLength(35);
+    expect(analyzeProject(projectFrom('commercial')).checks).toHaveLength(29);
     expect(analyzeProject(projectFrom('blank')).checks.length).toBeGreaterThan(8);
   });
 });

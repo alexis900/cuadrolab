@@ -9,14 +9,15 @@ import {
 } from 'react';
 import { en } from './locales/en';
 import { es, type TranslationKey } from './locales/es';
+import { pt } from './locales/pt';
 
-export const LOCALES = ['es', 'en'] as const;
+export const LOCALES = ['es', 'en', 'pt'] as const;
 export type Locale = (typeof LOCALES)[number];
 
 export type TranslateParams = Record<string, string | number | string[] | undefined>;
 
-const CATALOGS: Record<Locale, Record<TranslationKey, string>> = { es, en };
-const BCP47: Record<Locale, string> = { es: 'es-ES', en: 'en-GB' };
+const CATALOGS: Record<Locale, Record<TranslationKey, string>> = { es, en, pt };
+const BCP47: Record<Locale, string> = { es: 'es-ES', en: 'en-GB', pt: 'pt-PT' };
 
 export const LOCALE_STORAGE_KEY = 'cuadrolab.locale';
 
@@ -88,13 +89,14 @@ export function translate(
 function detectLocale(): Locale {
   try {
     const stored = localStorage.getItem(LOCALE_STORAGE_KEY);
-    if (stored === 'es' || stored === 'en') return stored;
+    if (stored === 'es' || stored === 'en' || stored === 'pt') return stored;
   } catch {
     // Storage may be unavailable in private contexts; fall back to navigator.
   }
-  if (typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('en')) {
-    return 'en';
-  }
+  const language =
+    typeof navigator !== 'undefined' ? navigator.language.toLowerCase() : 'es';
+  if (language.startsWith('en')) return 'en';
+  if (language.startsWith('pt')) return 'pt';
   return 'es';
 }
 

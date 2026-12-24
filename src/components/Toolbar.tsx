@@ -7,6 +7,7 @@ import {
   Gauge,
   Grid,
   Hierarchy,
+  Layers,
   LayoutDashboard,
   Paste,
   Printer,
@@ -23,7 +24,8 @@ export type ViewId =
   | 'solar'
   | 'simulation'
   | 'report'
-  | 'labels';
+  | 'labels'
+  | 'versions';
 
 interface ToolbarProps {
   activeView: ViewId;
@@ -49,6 +51,7 @@ const VIEWS: Array<{ id: ViewId; icon: typeof LayoutDashboard }> = [
   { id: 'simulation', icon: Activity },
   { id: 'report', icon: FileText },
   { id: 'labels', icon: Tag },
+  { id: 'versions', icon: Layers },
 ];
 
 export function Toolbar({

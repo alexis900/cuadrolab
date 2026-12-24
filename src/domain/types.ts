@@ -12,7 +12,7 @@ export type LocationRoom =
   | 'bathroom'
   | 'garage'
   | 'other';
-export type IpRating = 'IP20' | 'IP30' | 'IP40' | 'IP54';
+export type IpRating = 'IP20' | 'IP30' | 'IP40' | 'IP44' | 'IP54' | 'IP55' | 'IP65';
 export type IkRating = 'IK05' | 'IK07' | 'IK08' | 'IK10';
 export type EnclosureModules = 24 | 36 | 48;
 
@@ -23,10 +23,27 @@ export type RcdRating = 25 | 40 | 63;
 export type RcdSensitivity = 30 | 300;
 export type RcdType = 'A' | 'AC' | 'F' | 'B';
 export type BreakerRating = 6 | 10 | 13 | 16 | 20 | 25 | 32 | 40;
-export type Curve = 'B' | 'C';
+export type Curve = 'B' | 'C' | 'D';
 export type Section = 1.5 | 2.5 | 4 | 6 | 10 | 16 | 25;
 export type CircuitUse = 'lighting' | 'other';
 export type SwitchState = 'on' | 'off' | 'tripped';
+export type InstallationMethod = 'B1' | 'B2' | 'C' | 'E';
+export type Insulation = 'PVC' | 'XLPE';
+export type PhaseId = 'L1' | 'L2' | 'L3';
+export type LocationProfile =
+  | 'standard'
+  | 'kitchen'
+  | 'bathroom'
+  | 'garage'
+  | 'wetLocal'
+  | 'evCharging';
+export type SettingsSection =
+  | 'project'
+  | 'enclosure'
+  | 'location'
+  | 'protection'
+  | 'document'
+  | 'budget';
 
 export type DeviceType = 'iga' | 'rcd' | 'mcb' | 'spd' | 'contactor';
 
@@ -52,6 +69,10 @@ export interface RcdDevice extends DeviceBase {
   sensitivity: RcdSensitivity;
   rcdType: RcdType;
   poles: Poles;
+  /** Selective (type S) RCD suitable for upstream/downstream coordination. */
+  selective: boolean;
+  /** 6 mA DC leakage detection (required by ITC-BT-52 for EV charging with type A). */
+  dcLeakage6mA: boolean;
 }
 
 export interface McbDevice extends DeviceBase {
@@ -69,6 +90,15 @@ export interface McbDevice extends DeviceBase {
   cosPhi: number;
   use: CircuitUse;
   rcdId: string | null;
+  installationMethod: InstallationMethod;
+  insulation: Insulation;
+  /** Number of grouped circuits for ampacity correction (1 = no grouping). */
+  grouping: number;
+  ambientTempC: number;
+  /** Phase assigned to a single-phase circuit on a three-phase supply. */
+  phase: PhaseId;
+  /** Starting current factor for motors (1 = non-motor load). */
+  motorStartFactor: number;
 }
 
 export interface SpdDevice extends DeviceBase {
@@ -79,6 +109,7 @@ export interface SpdDevice extends DeviceBase {
   in: 20;
   imax: 20 | 40 | 65;
   up: 1.5 | 2.5;
+  spdType: 1 | 2 | 3;
 }
 
 export interface ContactorDevice extends DeviceBase {
@@ -114,6 +145,15 @@ export type SolarOrientationId =
   | 'north';
 export type SelfConsumptionMode = 'no-surplus' | 'surplus';
 
+/** Additional string/MPPT group with its own orientation, tilt and shading. */
+export interface SolarStringGroup {
+  modulesPerString: number;
+  strings: number;
+  orientation: SolarOrientationId;
+  tiltDegrees: number;
+  shadingPercent: number;
+}
+
 /** Grid-connected PV self-consumption configuration stored per project. */
 export interface SolarConfig {
   enabled: boolean;
@@ -141,8 +181,12 @@ export interface SolarConfig {
   electricityPrice: number;
   surplusPrice: number;
   investmentEur: number;
-  dcProtections: boolean;
-  acProtections: boolean;
+  /** DC isolator rated current (A); 0 = not installed. */
+  dcIsolatorCurrentA: number;
+  /** DC SPD maximum discharge current (kA); 0 = not installed. */
+  dcSpdImaxKa: number;
+  /** AC breaker rating at the inverter output (A); 0 = not installed. */
+  acBreakerRatingA: number;
   /** One-way string-to-inverter DC cable section (mm²). */
   dcCableSection: Section;
   /** One-way distance between the generator and the inverter (m). */
@@ -153,6 +197,22 @@ export interface SolarConfig {
   acCableSection: Section;
   /** Distance between the inverter and the main panel (m). */
   acCableLengthM: number;
+  /** Shading losses applied to the primary string group (%). */
+  shadingPercent: number;
+  /** Additional string groups / MPPT inputs with independent orientation and tilt. */
+  extraGroups: SolarStringGroup[];
+  batteryEnabled: boolean;
+  batteryCapacityKwh: number;
+  batteryEfficiencyPercent: number;
+  batteryCycles: number;
+  batteryInvestmentEur: number;
+}
+
+export interface ProjectSnapshot {
+  id: string;
+  name: string;
+  createdAt: string;
+  project: Omit<Project, 'snapshots'>;
 }
 
 /**
@@ -167,7 +227,7 @@ export interface LoadSimulationState {
 }
 
 export interface Project {
-  schemaVersion: 1;
+  schemaVersion: 2;
   id: string;
   name?: string;
   nameKey?: string;
@@ -182,6 +242,8 @@ export interface Project {
   ikRating: IkRating;
   height: number;
   room: LocationRoom;
+  /** Special location profile (ITC-BT-30 / ITC-BT-52). */
+  locationProfile: LocationProfile;
   /** Prospective short-circuit current at the origin (kA). */
   supplyShortCircuitKa: number;
   earthingScheme: EarthingScheme;
@@ -191,10 +253,21 @@ export interface Project {
   earthResistivityOhmM: number;
   earthRodLengthM: number;
   earthRodCount: number;
+  /** Optional client / installer data used in the delivery report. */
+  clientName: string;
+  clientAddress: string;
+  installerName: string;
+  installerLicense: string;
+  /** Estimate settings for the budget section. */
+  laborHours: number;
+  laborRateEurPerHour: number;
+  marginPercent: number;
+  vatPercent: number;
   devices: Device[];
   simulation: ProjectSimulation;
   loadSimulation: LoadSimulationState;
   solar: SolarConfig;
+  snapshots: ProjectSnapshot[];
 }
 
 export type ProjectSettingsPatch = Partial<
@@ -211,12 +284,21 @@ export type ProjectSettingsPatch = Partial<
     | 'ikRating'
     | 'height'
     | 'room'
+    | 'locationProfile'
     | 'supplyShortCircuitKa'
     | 'earthingScheme'
     | 'earthConductorSection'
     | 'earthResistivityOhmM'
     | 'earthRodLengthM'
     | 'earthRodCount'
+    | 'clientName'
+    | 'clientAddress'
+    | 'installerName'
+    | 'installerLicense'
+    | 'laborHours'
+    | 'laborRateEurPerHour'
+    | 'marginPercent'
+    | 'vatPercent'
   >
 >;
 
@@ -232,6 +314,8 @@ export interface CheckResult {
   variant?: string;
   params: Record<string, ParamValue>;
   deviceIds: string[];
+  /** Project settings section this check can jump to. */
+  setting?: SettingsSection;
 }
 
 export interface CircuitCalculation {
@@ -251,6 +335,12 @@ export interface CircuitCalculation {
   use: CircuitUse;
   phaseSystem: SupplySystem;
   rcdId: string | null;
+  phase: PhaseId;
+  installationMethod: InstallationMethod;
+  insulation: Insulation;
+  grouping: number;
+  ambientTempC: number;
+  motorStartFactor: number;
 }
 
 export interface AnalysisSummary {

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createId } from '../domain/ids';
 import {
   addDevice as addDeviceOp,
   addDeviceAt as addDeviceAtOp,
+  applyRecommendedSection as applyRecommendedSectionOp,
   applySettings,
   duplicateDevice as duplicateDeviceOp,
   duplicateProject,
@@ -18,7 +20,9 @@ import {
   type LayoutResult,
 } from '../domain/layout';
 import {
+  BACKUP_STORAGE_KEY,
   MAX_PROJECTS,
+  WORKSPACE_VERSION,
   WORKSPACE_STORAGE_KEY,
   parseStoredWorkspace,
   type StoredWorkspace,
@@ -56,20 +60,24 @@ interface WorkspaceHistory {
 }
 
 function loadStoredWorkspace(): StoredWorkspace | null {
-  try {
-    const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
-    if (!raw) return null;
-    return parseStoredWorkspace(JSON.parse(raw) as unknown);
-  } catch {
-    return null;
+  for (const key of [WORKSPACE_STORAGE_KEY, BACKUP_STORAGE_KEY]) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = parseStoredWorkspace(JSON.parse(raw) as unknown);
+      if (parsed) return parsed;
+    } catch {
+      // Corrupted or unavailable storage: try the automatic backup next.
+    }
   }
+  return null;
 }
 
 function initialWorkspace(): StoredWorkspace {
   const stored = loadStoredWorkspace();
   if (stored) return stored;
   const project = createProjectFromTemplate('elevated');
-  return { version: 1, projects: [project], activeProjectId: project.id };
+  return { version: WORKSPACE_VERSION, projects: [project], activeProjectId: project.id };
 }
 
 function latestProject(workspace: StoredWorkspace): Project {
@@ -84,6 +92,7 @@ export interface WorkspaceApi {
   activeProject: Project;
   activeProjectId: string;
   saveState: SaveState;
+  storageError: boolean;
   simEvents: SimEvent[];
   canUndo: boolean;
   canRedo: boolean;
@@ -111,6 +120,11 @@ export interface WorkspaceApi {
   plugTypicalLoad: (mcbId: string, watts: number) => void;
   applyLoadPreset: (preset: LoadPreset) => void;
   updateSolarConfig: (patch: Partial<SolarConfig>) => void;
+  applyRecommendedSection: (mcbId: string) => void;
+  createSnapshot: (name: string) => void;
+  deleteSnapshot: (snapshotId: string) => void;
+  restoreSnapshot: (snapshotId: string) => void;
+  restoreWorkspace: (workspace: StoredWorkspace) => void;
 }
 
 export function useWorkspace(): WorkspaceApi {
@@ -123,6 +137,7 @@ export function useWorkspace(): WorkspaceApi {
     future: [],
   }));
   const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [storageError, setStorageError] = useState(false);
   const [simEvents, setSimEvents] = useState<SimEvent[]>([]);
   const saveTimer = useRef<number | null>(null);
 
@@ -130,9 +145,14 @@ export function useWorkspace(): WorkspaceApi {
 
   useEffect(() => {
     try {
-      localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
+      const serialized = JSON.stringify(workspace);
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, serialized);
+      localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
+      setStorageError(false);
     } catch {
-      // Storage may be full or blocked; the in-memory workspace still works.
+      // Storage may be full or blocked; keep the in-memory workspace alive and
+      // surface a visible warning in the status bar.
+      setStorageError(true);
     }
     setSaveState('saving');
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
@@ -469,11 +489,84 @@ export function useWorkspace(): WorkspaceApi {
     [updateActive],
   );
 
+  const applyRecommendedSection = useCallback(
+    (mcbId: string) => {
+      updateActive((project) => {
+        const result = applyRecommendedSectionOp(project, mcbId);
+        return result.ok ? result.project : project;
+      });
+    },
+    [updateActive],
+  );
+
+  const createSnapshot = useCallback(
+    (name: string) => {
+      const trimmed = name.trim().slice(0, 60) || 'Snapshot';
+      updateActive((project) => {
+        const { snapshots: _snapshots, ...content } = project;
+        void _snapshots;
+        const snapshot = {
+          id: createId('snp'),
+          name: trimmed,
+          createdAt: new Date().toISOString(),
+          project: structuredClone(content),
+        };
+        return {
+          ...project,
+          snapshots: [...project.snapshots, snapshot].slice(-20),
+          updatedAt: new Date().toISOString(),
+        };
+      });
+    },
+    [updateActive],
+  );
+
+  const deleteSnapshot = useCallback(
+    (snapshotId: string) => {
+      updateActive((project) => {
+        if (!project.snapshots.some((snapshot) => snapshot.id === snapshotId)) return project;
+        return {
+          ...project,
+          snapshots: project.snapshots.filter((snapshot) => snapshot.id !== snapshotId),
+          updatedAt: new Date().toISOString(),
+        };
+      });
+    },
+    [updateActive],
+  );
+
+  const restoreSnapshot = useCallback(
+    (snapshotId: string) => {
+      updateActive((project) => {
+        const snapshot = project.snapshots.find((item) => item.id === snapshotId);
+        if (!snapshot) return project;
+        return {
+          ...structuredClone(snapshot.project),
+          id: project.id,
+          createdAt: project.createdAt,
+          updatedAt: new Date().toISOString(),
+          snapshots: project.snapshots,
+        };
+      });
+    },
+    [updateActive],
+  );
+
+  const restoreWorkspace = useCallback((imported: StoredWorkspace) => {
+    setSimEvents([]);
+    setHistory({
+      past: [],
+      present: imported,
+      future: [],
+    });
+  }, []);
+
   return {
     projects: workspace.projects,
     activeProject,
     activeProjectId: workspace.activeProjectId,
     saveState,
+    storageError,
     simEvents,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
@@ -501,5 +594,10 @@ export function useWorkspace(): WorkspaceApi {
     plugTypicalLoad,
     applyLoadPreset,
     updateSolarConfig,
+    applyRecommendedSection,
+    createSnapshot,
+    deleteSnapshot,
+    restoreSnapshot,
+    restoreWorkspace,
   };
 }

@@ -1,13 +1,18 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { encodeProjectLink } from './domain/deepLink';
+import {
+  WORKSPACE_VERSION,
+  serializeWorkspaceBackup,
+} from './domain/serialization';
 import { createProjectFromTemplate } from './domain/templates';
 import { I18nProvider } from './i18n';
 
-function renderApp(locale: 'es' | 'en' = 'es') {
+function renderApp(locale: 'es' | 'en' = 'es', options: { tour?: boolean } = {}) {
   localStorage.setItem('cuadrolab.locale', locale);
+  if (!options.tour) localStorage.setItem('cuadrolab.tour.v1', 'seen');
   return {
     user: userEvent.setup(),
     ...render(
@@ -70,6 +75,18 @@ describe('CuadroLab application', () => {
     expect(document.documentElement.lang).toBe('es');
   });
 
+  it('switches to Portuguese live and persists the locale', async () => {
+    const { user } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+    await user.click(screen.getByRole('button', { name: 'PT' }));
+    expect(document.documentElement.lang).toBe('pt');
+    expect(localStorage.getItem('cuadrolab.locale')).toBe('pt');
+    expect(
+      screen.queryByRole('heading', { level: 1, name: /Cuadro general/ }),
+    ).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+  });
+
   it('updates live calculations, reports REBT non-compliance and allows fixing it', async () => {
     const { user } = renderApp();
     await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
@@ -84,8 +101,8 @@ describe('CuadroLab application', () => {
 
     await user.click(headerStatus());
     expect(screen.getByText('No cumple el REBT')).toBeInTheDocument();
-    // 28 of 31 checks still pass: overload, voltage drop and IGA rating fail.
-    expect(screen.getByText('90%')).toBeInTheDocument();
+    // 32 of 35 checks still pass: overload, voltage drop and IGA rating fail.
+    expect(screen.getByText('91%')).toBeInTheDocument();
     expect(
       screen.getByText(/La intensidad de cálculo supera el calibre del PIA en C1/),
     ).toBeInTheDocument();
@@ -271,7 +288,7 @@ describe('CuadroLab application', () => {
     await user.keyboard('{Control>}c{/Control}');
     await user.keyboard('{Control>}v{/Control}');
     expect(
-      await screen.findByRole('heading', { name: 'C13 · Circuito adicional' }),
+      await screen.findByRole('heading', { name: 'C13 · Recarga de vehículo eléctrico' }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^C\d+ · / })).toHaveLength(11);
 
@@ -387,15 +404,15 @@ describe('CuadroLab application', () => {
 
     await user.click(screen.getByRole('button', { name: 'Activar instalación solar' }));
     expect(await screen.findByText('Diseño solar conforme')).toBeInTheDocument();
-    expect(screen.getByText('2,7 kWp')).toBeInTheDocument();
+    expect(screen.getAllByText('2,7 kWp').length).toBeGreaterThan(0);
     expect(screen.getByText('3715 kWh')).toBeInTheDocument();
     expect(screen.getByText('10 de 10 comprobaciones solares superadas')).toBeInTheDocument();
     expect(
       screen.getByRole('img', { name: 'Perfil horario de generación solar y consumo' }),
     ).toBeInTheDocument();
     expect(screen.getAllByText('Generador FV').length).toBeGreaterThan(0);
-    expect(screen.getByText('Seccionador + DPS DC')).toBeInTheDocument();
-    expect(screen.getByText('Protección AC + anti-islanding')).toBeInTheDocument();
+    expect(screen.getByText('Seccionador 32 A + DPS 40 kA')).toBeInTheDocument();
+    expect(screen.getByText('Protección AC 20 A + anti-islanding')).toBeInTheDocument();
     expect(screen.getByText('Cableado DC / AC y fusible')).toBeInTheDocument();
     expect(screen.getByText(/14,3 A de diseño ≤ 54 A admisibles/)).toBeInTheDocument();
     expect(screen.getByText(/Salida del inversor: 13 A/)).toBeInTheDocument();
@@ -420,14 +437,15 @@ describe('CuadroLab application', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('7 de 10 comprobaciones solares superadas')).toBeInTheDocument();
 
-    // Missing DC protections also fail; undo restores the previous value.
-    fireEvent.click(screen.getByLabelText('Seccionador y DPS DC'));
-    expect(await screen.findByText(/Faltan protecciones DC/)).toBeInTheDocument();
+    // An undersized DC isolator also fails; undo restores the previous value.
+    const isolator = screen.getByLabelText(/Seccionador DC \(intensidad\)/);
+    fireEvent.change(isolator, { target: { value: '0' } });
+    expect(await screen.findByText(/Protecciones DC insuficientes/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Deshacer' }));
     await waitFor(() =>
-      expect(screen.getByLabelText('Seccionador y DPS DC')).toBeChecked(),
+      expect(screen.getByLabelText(/Seccionador DC \(intensidad\)/)).toHaveValue(32),
     );
-    expect(screen.queryByText(/Faltan protecciones DC/)).toBeNull();
+    expect(screen.queryByText(/Protecciones DC insuficientes/)).toBeNull();
   });
 
   it('updates short-circuit, earthing and protection settings live', async () => {
@@ -487,7 +505,234 @@ describe('CuadroLab application', () => {
       screen.getByRole('heading', { name: 'Memoria técnica del cuadro eléctrico' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Imprimir / PDF' })).toBeInTheDocument();
-    expect(screen.getByText(/31 de 31 comprobaciones superadas/)).toBeInTheDocument();
+    expect(screen.getByText(/35 de 35 comprobaciones superadas/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Relación de materiales/ })).toBeInTheDocument();
+    expect(screen.getByText('Índice')).toBeInTheDocument();
+    expect(screen.getAllByText('6. Presupuesto orientativo').length).toBeGreaterThan(0);
+    expect(screen.getByText('Total con IVA')).toBeInTheDocument();
+    expect(screen.getByText('Firmas y conformidad')).toBeInTheDocument();
+    expect(screen.getAllByText(/CL-\d{8}-/).length).toBeGreaterThan(0);
+  });
+
+  it('shows the guided tour on first run and toggles presentation mode', async () => {
+    const { user } = renderApp('es', { tour: true });
+    expect(
+      await screen.findByRole('dialog', { name: 'Bienvenido a CuadroLab' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Paso 1 de 4')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByText('Paso 2 de 4')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByText('Paso 4 de 4')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Empezar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(localStorage.getItem('cuadrolab.tour.v1')).toBe('seen');
+
+    await user.click(screen.getByRole('button', { name: 'Modo presentación' }));
+    expect(document.querySelector('.app-shell')).toHaveClass('presentation-mode');
+    expect(screen.getByText('Modo presentación')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Salir de presentación' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Salir' }));
+    expect(document.querySelector('.app-shell')).not.toHaveClass('presentation-mode');
+  });
+
+  it('optimizes the cable section and opens project settings from a check', async () => {
+    const { user } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+
+    await user.click(screen.getByRole('button', { name: /^C2 · Tomas de uso general,/ }));
+    fireEvent.change(screen.getByLabelText(/Sección del cable/), {
+      target: { value: '1.5' },
+    });
+    await waitFor(() => expect(headerStatus()).toHaveTextContent('No cumple'));
+    const optimize = await screen.findByRole('button', {
+      name: 'Usar sección recomendada: 2,5 mm²',
+    });
+    await user.click(optimize);
+    await waitFor(() => expect(headerStatus()).toHaveTextContent('Cumple REBT'));
+    expect(screen.getByLabelText(/Sección del cable/)).toHaveValue('2.5');
+    expect(
+      screen.getByText('La sección actual ya es la mínima recomendada (2,5 mm²)'),
+    ).toBeInTheDocument();
+
+    // New cable/protection controls are editable on the circuit.
+    expect(screen.getByLabelText('Método de instalación')).toBeInTheDocument();
+    expect(screen.getByLabelText('Aislamiento')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Temperatura ambiente/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Método de instalación'), {
+      target: { value: 'C' },
+    });
+    fireEvent.change(screen.getByLabelText('Aislamiento'), {
+      target: { value: 'XLPE' },
+    });
+    expect(headerStatus()).toHaveTextContent('Cumple REBT');
+
+    // Location profile EV charging fails until C13/IP55/RCD are provided.
+    await user.click(screen.getByRole('button', { name: 'Cerrar ficha del dispositivo' }));
+    fireEvent.change(screen.getByLabelText(/Perfil de emplazamiento/), {
+      target: { value: 'evCharging' },
+    });
+    await waitFor(() => expect(headerStatus()).toHaveTextContent('No cumple'));
+    await user.click(headerStatus());
+    expect(screen.getByText(/El perfil Recarga de vehículo eléctrico \(ITC-BT-52\) exige los circuitos C13/)).toBeInTheDocument();
+    expect(screen.getByText(/ITC-BT-52\) exige un circuito C13 con diferencial/)).toBeInTheDocument();
+
+    // Project-level checks offer a shortcut to the matching settings section.
+    const settingsButtons = screen.getAllByRole('button', { name: /Abrir ajustes/ });
+    expect(settingsButtons.length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('tab', { name: 'Propiedades' }));
+    fireEvent.change(screen.getByLabelText(/Perfil de emplazamiento/), {
+      target: { value: 'standard' },
+    });
+    fireEvent.change(screen.getByLabelText(/Ik presunta en el origen/), {
+      target: { value: '10' },
+    });
+    await waitFor(() => expect(headerStatus()).toHaveTextContent('No cumple'));
+    await user.click(headerStatus());
+    await user.click(screen.getAllByRole('button', { name: /Abrir ajustes/ })[0]!);
+    expect(screen.getByText('Cortocircuito y puesta a tierra')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Ik presunta en el origen/)).toBeInTheDocument();
+  });
+
+  it('saves, compares and restores named project versions', async () => {
+    const { user } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+
+    await user.click(screen.getByRole('tab', { name: 'Versiones' }));
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Versiones y comparativa' }),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Nombre de la versión'), 'Base conforme');
+    await user.click(screen.getByRole('button', { name: 'Guardar versión' }));
+    expect(await screen.findByText('Versión guardada.')).toBeInTheDocument();
+    expect(screen.getByText('Base conforme')).toBeInTheDocument();
+
+    // Break REBT compliance, then compare against the saved version.
+    await user.click(screen.getByRole('tab', { name: 'Prototipo' }));
+    await user.click(screen.getByRole('button', { name: /^C1 · Alumbrado,/ }));
+    fireEvent.change(screen.getByLabelText(/Potencia de cálculo/), {
+      target: { value: '20000' },
+    });
+    await waitFor(() => expect(headerStatus()).toHaveTextContent('No cumple'));
+
+    await user.click(screen.getByRole('tab', { name: 'Versiones' }));
+    const compareB = screen.getByLabelText('Estado B');
+    const snapshotOption = within(compareB).getByRole('option', { name: /Base conforme ·/ });
+    await user.selectOptions(compareB, snapshotOption);
+    expect(screen.getAllByText(/Intensidad de cálculo ≤ PIA/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/No conforme → Conforme/).length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText(/Diferencia de presupuesto/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Restaurar' }));
+    expect(await screen.findByText('Versión restaurada.')).toBeInTheDocument();
+    expect(headerStatus()).toHaveTextContent('Cumple REBT');
+  });
+
+  it('restores a full workspace backup from a file', async () => {
+    const { user, container } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+    const basic = createProjectFromTemplate('basic', new Date('2026-06-01T09:00:00.000Z'));
+    const backup = serializeWorkspaceBackup({
+      version: WORKSPACE_VERSION,
+      projects: [basic],
+      activeProjectId: basic.id,
+    });
+    const fileInputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]');
+    expect(fileInputs.length).toBeGreaterThanOrEqual(2);
+    const file = new File([backup], 'cuadrolab-backup.json', { type: 'application/json' });
+    await user.upload(fileInputs[1]!, file);
+    expect(await screen.findByText('Copia restaurada correctamente.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cambiar de proyecto' })).toHaveTextContent(
+      'Vivienda · Grado básico',
+    );
+    expect(screen.getAllByRole('button', { name: /^C\d+ · / })).toHaveLength(5);
+  });
+
+  it('falls back to the automatic backup when the main workspace is corrupted', async () => {
+    const backupProject = createProjectFromTemplate('basic', new Date('2026-06-01T09:00:00.000Z'));
+    backupProject.name = 'Copia automática';
+    delete backupProject.nameKey;
+    const backup = JSON.stringify({
+      version: WORKSPACE_VERSION,
+      projects: [backupProject],
+      activeProjectId: backupProject.id,
+    });
+    localStorage.setItem('cuadrolab.workspace.v1', '{corrupted');
+    localStorage.setItem('cuadrolab.backup.v1', backup);
+    renderApp();
+    expect(await screen.findByRole('heading', { level: 1, name: /Cuadro general/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cambiar de proyecto' })).toHaveTextContent(
+      'Copia automática',
+    );
+    expect(screen.getAllByRole('button', { name: /^C\d+ · / })).toHaveLength(5);
+  });
+
+  it('warns when the browser storage rejects the save (quota or blocked)', async () => {
+    const originalSetItem = Storage.prototype.setItem;
+    const spy = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        if (key.startsWith('cuadrolab.workspace') || key.startsWith('cuadrolab.backup')) {
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        }
+        originalSetItem.call(this, key, value);
+      });
+    try {
+      renderApp();
+      expect(
+        await screen.findByText('No se pudo guardar: almacenamiento lleno o bloqueado.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'No se pudo guardar: almacenamiento lleno o bloqueado.',
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('configures battery storage, extra MPPT groups and optimal tilt', async () => {
+    const { user } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+    await user.click(screen.getByRole('button', { name: 'Plantillas' }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: /Vivienda · Grado elevado \+ Solar/,
+      }),
+    );
+    await user.click(screen.getByRole('tab', { name: 'Solar' }));
+    await screen.findByRole('heading', { level: 1, name: 'Instalación solar fotovoltaica' });
+
+    // Battery storage adds a comparison card and an 11th solar check.
+    fireEvent.click(screen.getByLabelText('Almacenamiento con baterías'));
+    expect(await screen.findByText('Batería y comparativa')).toBeInTheDocument();
+    expect(screen.getByText('Sin batería')).toBeInTheDocument();
+    expect(screen.getByText('Con batería')).toBeInTheDocument();
+    expect(screen.getByText('11 de 11 comprobaciones solares superadas')).toBeInTheDocument();
+    expect(screen.getByText('Batería', { selector: '.solar-flow-node strong' })).toBeInTheDocument();
+
+    // Optimal tilt per zone.
+    fireEvent.change(screen.getByLabelText(/Zona \(rendimiento orientativo\)/), {
+      target: { value: 'seville' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Inclinación óptima: 27°' }));
+    expect(screen.getByLabelText(/^Inclinación/)).toHaveValue(27);
+
+    // Additional string/MPPT group with its own orientation and shading.
+    await user.click(screen.getByRole('button', { name: 'Añadir string / MPPT' }));
+    expect(screen.getByText('Grupo 2')).toBeInTheDocument();
+    expect(screen.getAllByText(/5,4 kWp/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('12 módulos FV').length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('Orientación').length).toBeGreaterThanOrEqual(2);
+
+    // Exportable SVG diagram with the battery node.
+    expect(screen.getByRole('img', { name: /Esquema del sistema/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Exportar esquema solar SVG' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Exportar esquema solar PNG' })).toBeInTheDocument();
+
+    // The single-line diagram includes the solar branch.
+    await user.click(screen.getByRole('tab', { name: 'Unifilar' }));
+    expect(document.querySelector('.unifilar-solar')).not.toBeNull();
+    expect(document.querySelector('.unifilar-solar')?.textContent).toContain('Generador FV');
   });
 });

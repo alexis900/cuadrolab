@@ -14,6 +14,7 @@ import {
   downloadBomXlsx,
   type BomTable,
 } from './exportBom';
+import { buildBudgetTable } from './exportBudget';
 
 const project = (): Project =>
   createProjectFromTemplate('elevated', new Date('2026-04-01T09:00:00.000Z'));
@@ -201,6 +202,46 @@ describe('bill of materials exports', () => {
       URL.revokeObjectURL = originalRevoke;
       HTMLAnchorElement.prototype.click = originalClick;
     }
+  });
+});
+
+describe('budget exports', () => {
+  it('builds a localised budget table with totals and exports CSV/XLSX', () => {
+    const item = createProjectFromTemplate('elevated-solar', new Date('2026-04-01T09:00:00.000Z'));
+    const table = buildBudgetTable(
+      item,
+      'es',
+      translator('es'),
+      formatter('es'),
+    );
+    expect(table.headers).toEqual(['Concepto', 'Cantidad', 'Unidad', 'Precio unitario', 'Importe']);
+    expect(table.rows.length).toBeGreaterThan(25);
+    expect(table.rows.some((row) => row[0]?.includes('Módulo FV'))).toBe(true);
+    expect(table.rows.some((row) => row[0]?.includes('Mano de obra'))).toBe(true);
+    expect(table.totals[3]).toBe('Total con IVA');
+    expect(table.totals[4]).toMatch(/\d/);
+
+    const csv = bomTableToCsv(table);
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    expect(csv).toContain('Concepto;Cantidad;Unidad;Precio unitario;Importe');
+    expect(csv).toContain('Total con IVA');
+    expect(csv).toContain('Mano de obra');
+
+    const xlsx = bomTableToXlsx(table, 'Presupuesto');
+    expect(Array.from(xlsx.subarray(0, 2))).toEqual([0x50, 0x4b]);
+    const files = unzipSync(xlsx);
+    const sheet = strFromU8(files['xl/worksheets/sheet1.xml']!);
+    expect(sheet).toContain('Total con IVA');
+    expect(strFromU8(files['xl/workbook.xml']!)).toContain('name="Presupuesto"');
+
+    const english = buildBudgetTable(
+      item,
+      'en',
+      translator('en'),
+      formatter('en'),
+    );
+    expect(english.headers[0]).toBe('Concept');
+    expect(english.totals[3]).toBe('Total incl. VAT');
   });
 });
 

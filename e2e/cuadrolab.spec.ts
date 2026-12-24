@@ -1,4 +1,6 @@
-import { stat, readFile } from 'node:fs/promises';
+import { readdir, stat, readFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
+import AxeBuilder from '@axe-core/playwright';
 import { strFromU8, unzipSync } from 'fflate';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -17,7 +19,17 @@ async function gotoApp(page: Page): Promise<string[]> {
   const errors = collectErrors(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const skipTour = page.getByRole('button', { name: 'Saltar tour' });
+  if (await skipTour.isVisible().catch(() => false)) await skipTour.click();
   return errors;
+}
+
+function pdfPageCount(bytes: Buffer): number {
+  const text = bytes.toString('latin1');
+  const matches = text.match(/\/Type\s*\/Page\b/g);
+  if (matches && matches.length > 0) return matches.length;
+  const count = /\/Count\s+(\d+)/.exec(text);
+  return count ? Number(count[1]) : 0;
 }
 
 async function setRangeValue(page: Page, label: string, value: string) {
@@ -62,7 +74,7 @@ test('edits a circuit, shows REBT non-compliance and fixes it', async ({ page })
 
   await statusPill(page).click();
   await expect(page.getByText('No cumple el REBT')).toBeVisible();
-  await expect(page.getByText('90%')).toBeVisible();
+  await expect(page.getByText('91%')).toBeVisible();
   await expect(
     page.getByText(/La intensidad de cálculo supera el calibre del PIA en C1/),
   ).toBeVisible();
@@ -260,6 +272,17 @@ test('switches language live and persists it after reload', async ({ page }) => 
   ).toBeVisible();
   await expect(page).toHaveTitle('Dwelling · Elevated grade · CuadroLab');
 
+  await page.getByRole('button', { name: 'PT', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'pt');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Quadro geral de comando e proteção' }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mudar de projeto' })).toContainText(
+    'Habitação · Grau elevado',
+  );
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'pt');
+
   await page.getByRole('button', { name: 'ES', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'es');
   await expect(
@@ -294,7 +317,7 @@ test('uses templates, renders schematic and report, and exports a printable PDF'
   await expect(
     page.getByRole('heading', { name: 'Memoria técnica del cuadro eléctrico' }),
   ).toBeVisible();
-  await expect(page.getByText(/25 de 25 comprobaciones superadas/)).toBeVisible();
+  await expect(page.getByText(/29 de 29 comprobaciones superadas/)).toBeVisible();
   await expect(page.getByRole('heading', { name: /Relación de materiales/ })).toBeVisible();
   await expect(page.getByText('Potencia de cálculo')).toBeVisible();
   await page.screenshot({ path: 'e2e/screenshots/memoria-local.png' });
@@ -328,7 +351,7 @@ test('exports a project JSON and imports it back, rejecting invalid files', asyn
   expect(exported.devices).toHaveLength(13);
   await expect(page.getByText('Proyecto exportado como JSON.')).toBeVisible();
 
-  const fileInput = page.locator('input[type="file"]');
+  const fileInput = page.locator('input[type="file"]').first();
   await fileInput.setInputFiles({
     name: 'vivienda.json',
     mimeType: 'application/json',
@@ -394,7 +417,9 @@ test('undoes, redoes, copies/pastes devices and zooms/pans the board', async ({ 
   await page.getByRole('button', { name: /^C2 · Tomas de uso general,/ }).click();
   await page.keyboard.press('Control+c');
   await page.keyboard.press('Control+v');
-  await expect(page.getByRole('heading', { name: 'C13 · Circuito adicional' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'C13 · Recarga de vehículo eléctrico' }),
+  ).toBeVisible();
   await expect(mcbButtons).toHaveCount(11);
 
   // Undo twice, redo once from the keyboard, then exercise toolbar buttons.
@@ -464,7 +489,7 @@ test('sizes and checks a solar self-consumption installation from the solar temp
     page.getByRole('img', { name: 'Perfil horario de generación solar y consumo' }),
   ).toBeVisible();
   await expect(page.locator('.solar-flow')).toContainText('Generador FV');
-  await expect(page.locator('.solar-flow')).toContainText('Protección AC + anti-islanding');
+  await expect(page.locator('.solar-flow')).toContainText('Protección AC 20 A + anti-islanding');
   await expect(page.locator('.solar-chart')).toBeVisible();
   await expect(page.locator('.solar-cable-grid')).toContainText('Tramo DC (string → inversor)');
   await expect(page.locator('.solar-cable-grid')).toContainText('Tramo AC (inversor → cuadro)');
@@ -687,6 +712,27 @@ test('exports the single-line diagram as SVG/PNG and the BOM as CSV/XLSX', async
   expect(sheet).toContain('Total de módulos');
   expect(sheet).toContain('26 / 36');
   expect(strFromU8(files['xl/workbook.xml']!)).toContain('name="Materiales"');
+
+  // Budget CSV and Excel exports.
+  const budgetCsvDownload = await grab('Exportar presupuesto CSV', 'test-results/presupuesto.csv');
+  expect(budgetCsvDownload.filename).toBe(
+    'cuadrolab-presupuesto-vivienda-grado-elevado.csv',
+  );
+  const budgetCsv = await readFile('test-results/presupuesto.csv', 'utf8');
+  expect(budgetCsv).toContain('Concepto;Cantidad;Unidad;Precio unitario;Importe');
+  expect(budgetCsv).toContain('Mano de obra');
+  expect(budgetCsv).toContain('Total con IVA');
+  const budgetXlsxDownload = await grab(
+    'Exportar presupuesto Excel',
+    'test-results/presupuesto.xlsx',
+  );
+  expect(budgetXlsxDownload.filename).toBe(
+    'cuadrolab-presupuesto-vivienda-grado-elevado.xlsx',
+  );
+  expect(budgetXlsxDownload.size).toBeGreaterThan(1500);
+  const budgetFiles = unzipSync(new Uint8Array(await readFile('test-results/presupuesto.xlsx')));
+  expect(strFromU8(budgetFiles['xl/worksheets/sheet1.xml']!)).toContain('Total con IVA');
+  expect(strFromU8(budgetFiles['xl/workbook.xml']!)).toContain('name="Presupuesto"');
 });
 
 test('works offline after installing the PWA service worker', async ({ page, context }) => {
@@ -730,6 +776,250 @@ test('works offline after installing the PWA service worker', async ({ page, con
 
   await context.setOffline(false);
   await expect(page.locator('.statusbar-offline')).toHaveCount(0);
+});
+
+test('shows the guided tour on first run and toggles presentation mode', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  const dialog = page.getByRole('dialog', { name: 'Bienvenido a CuadroLab' });
+  await expect(dialog).toBeVisible();
+  await expect(page.getByText('Paso 1 de 4')).toBeVisible();
+  await page.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(page.getByText('Paso 2 de 4')).toBeVisible();
+  await page.getByRole('button', { name: 'Saltar tour' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'Modo presentación' }).click();
+  await expect(page.locator('.app-shell')).toHaveClass(/presentation-mode/);
+  await expect(page.locator('.library-panel')).toBeHidden();
+  await expect(page.locator('.inspector-panel')).toBeHidden();
+  await expect(page.locator('.presentation-banner')).toContainText('Modo presentación');
+  await page.screenshot({ path: 'e2e/screenshots/presentation.png' });
+  await page.getByRole('button', { name: 'Salir', exact: true }).click();
+  await expect(page.locator('.app-shell')).not.toHaveClass(/presentation-mode/);
+  await expect(page.locator('.library-panel')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('optimizes cables, configures EV profile and prints the delivery report', async ({
+  page,
+}) => {
+  const errors = await gotoApp(page);
+  await page.getByRole('button', { name: /^C2 · Tomas de uso general,/ }).click();
+  await page.getByLabel('Sección del cable').selectOption('1.5');
+  await expect(statusPill(page)).toHaveText('No cumple');
+  await page.getByRole('button', { name: 'Usar sección recomendada: 2,5 mm²' }).click();
+  await expect(statusPill(page)).toHaveText('Cumple REBT');
+  await expect(page.getByText('La sección actual ya es la mínima recomendada (2,5 mm²)')).toBeVisible();
+
+  await page.getByLabel('Método de instalación').selectOption('C');
+  await page.getByLabel('Aislamiento').selectOption('XLPE');
+  await page.getByLabel(/Circuitos agrupados/).fill('2');
+  await page.getByLabel(/Temperatura ambiente/).fill('35');
+  await expect(statusPill(page)).toHaveText('Cumple REBT');
+  await page.getByRole('button', { name: 'Cerrar ficha del dispositivo' }).click();
+
+  // EV charging profile requires C13, IP55 and a suitable 30 mA RCD.
+  await page.getByLabel(/Perfil de emplazamiento/).selectOption('evCharging');
+  await expect(statusPill(page)).toHaveText('No cumple');
+  await statusPill(page).click();
+  await expect(page.getByText(/exige los circuitos C13/)).toBeVisible();
+  await expect(page.getByText(/ITC-BT-52\) exige un circuito C13 con diferencial/)).toBeVisible();
+  await page.getByRole('button', { name: /Abrir ajustes/ }).first().click();
+  await expect(page.getByLabel(/Perfil de emplazamiento/)).toBeVisible();
+  await page.getByLabel(/Perfil de emplazamiento/).selectOption('standard');
+  await expect(statusPill(page)).toHaveText('Cumple REBT');
+
+  // Document details and budget settings are reflected in the delivery report.
+  await page.getByLabel('Cliente / titular').fill('Ana Pérez');
+  await page.getByLabel('Cliente / titular').blur();
+  await page.getByLabel('Instalador', { exact: true }).fill('Luis Gómez');
+  await page.getByLabel('Instalador', { exact: true }).blur();
+  await page.getByLabel('Carné / habilitación').fill('MAD-12345');
+  await page.getByLabel('Carné / habilitación').blur();
+  await page.getByLabel(/Horas de mano de obra/).fill('10');
+  await page.getByRole('tab', { name: 'Memoria' }).click();
+  await expect(page.locator('.report-cover')).toContainText('Ana Pérez');
+  await expect(page.locator('.report-cover')).toContainText('Luis Gómez');
+  await expect(page.locator('.report-cover')).toContainText('MAD-12345');
+  await expect(page.locator('.report-cover')).toContainText('CL-');
+  await expect(page.locator('.report-index')).toContainText('1. Datos de la instalación');
+  await expect(page.locator('.report-index')).toContainText('6. Presupuesto orientativo');
+  await expect(page.locator('.report-signatures')).toContainText('Ana Pérez');
+  await expect(page.locator('.report-budget-summary')).toContainText('Total con IVA');
+  await page.screenshot({ path: 'e2e/screenshots/report-cover.png' });
+
+  await page.emulateMedia({ media: 'print' });
+  await page.pdf({ path: 'test-results/cuadrolab-memoria.pdf', format: 'A4', printBackground: true });
+  await page.emulateMedia({ media: 'screen' });
+  const pdf = await readFile('test-results/cuadrolab-memoria.pdf');
+  expect(pdf.byteLength).toBeGreaterThan(25_000);
+  expect(pdfPageCount(pdf)).toBeGreaterThanOrEqual(3);
+  expect(errors).toEqual([]);
+});
+
+test('models battery storage, extra MPPT groups and exports the solar diagram', async ({
+  page,
+}) => {
+  await gotoApp(page);
+  await page.getByRole('button', { name: 'Plantillas' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Vivienda · Grado elevado \+ Solar/ })
+    .click();
+  await page.getByRole('tab', { name: 'Solar' }).click();
+  await expect(page.getByText('10 de 10 comprobaciones solares superadas')).toBeVisible();
+
+  await page.getByLabel('Almacenamiento con baterías').check();
+  await expect(page.getByText('Batería y comparativa')).toBeVisible();
+  await expect(page.getByText('11 de 11 comprobaciones solares superadas')).toBeVisible();
+  await expect(page.locator('.solar-flow')).toContainText('Batería');
+
+  await page.getByLabel(/Zona \(rendimiento orientativo\)/).selectOption('seville');
+  await page.getByRole('button', { name: 'Inclinación óptima: 27°' }).click();
+  await expect(page.getByLabel(/^Inclinación/)).toHaveValue('27');
+
+  await page.getByRole('button', { name: 'Añadir string / MPPT' }).click();
+  await expect(page.locator('.solar-group')).toHaveCount(1);
+  await expect(page.locator('.solar-metrics')).toContainText('12 módulos FV');
+  await expect(page.locator('.solar-status-pill')).toHaveText('Diseño solar con avisos');
+  await page.screenshot({ path: 'e2e/screenshots/solar-advanced.png' });
+
+  const grab = async (buttonName: string, destination: string) => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: buttonName }).click(),
+    ]);
+    await download.saveAs(destination);
+    return { size: (await stat(destination)).size, filename: download.suggestedFilename() };
+  };
+  const solarSvg = await grab('Exportar esquema solar SVG', 'test-results/solar.svg');
+  expect(solarSvg.filename).toBe('cuadrolab-solar-vivienda-grado-elevado-solar.svg');
+  expect(solarSvg.size).toBeGreaterThan(15_000);
+  const solarSvgText = await readFile('test-results/solar.svg', 'utf8');
+  expect(solarSvgText).toContain('<svg');
+  expect(solarSvgText).toContain('Generador FV');
+  const solarPng = await grab('Exportar esquema solar PNG', 'test-results/solar.png');
+  expect(solarPng.filename).toBe('cuadrolab-solar-vivienda-grado-elevado-solar.png');
+  expect(solarPng.size).toBeGreaterThan(20_000);
+  expect(Array.from((await readFile('test-results/solar.png')).subarray(0, 4))).toEqual([
+    0x89, 0x50, 0x4e, 0x47,
+  ]);
+
+  await page.getByRole('tab', { name: 'Unifilar' }).click();
+  await expect(page.locator('.unifilar-solar')).toContainText('Generador FV');
+  await expect(page.locator('.unifilar-solar')).toContainText('Batería');
+  await page.screenshot({ path: 'e2e/screenshots/unifilar-solar.png' });
+});
+
+test('stores versions, compares changes and restores a full backup', async ({ page }) => {
+  await gotoApp(page);
+  await page.getByRole('tab', { name: 'Versiones' }).click();
+  await page.getByLabel('Nombre de la versión').fill('Base');
+  await page.getByRole('button', { name: 'Guardar versión' }).click();
+  await expect(page.getByText('Versión guardada.')).toBeVisible();
+  await expect(page.locator('.versions-item')).toHaveCount(1);
+
+  await page.getByRole('tab', { name: 'Prototipo' }).click();
+  await page.getByRole('button', { name: /^C1 · Alumbrado,/ }).click();
+  await page.getByLabel(/Potencia de cálculo/).fill('20000');
+  await expect(statusPill(page)).toHaveText('No cumple');
+
+  await page.getByRole('tab', { name: 'Versiones' }).click();
+  const compareB = page.getByLabel('Estado B');
+  const optionValue = await compareB
+    .locator('option', { hasText: 'Base ·' })
+    .getAttribute('value');
+  if (!optionValue) throw new Error('missing snapshot option');
+  await compareB.selectOption(optionValue);
+  await expect(page.locator('.versions-diff').first()).toContainText('No conforme → Conforme');
+  await expect(page.getByText(/Diferencia de presupuesto/)).toBeVisible();
+  await page.screenshot({ path: 'e2e/screenshots/versions.png' });
+  await page.locator('.versions-item').getByRole('button', { name: 'Restaurar' }).first().click();
+  await expect(statusPill(page)).toHaveText('Cumple REBT');
+
+  await page.getByRole('button', { name: 'Cambiar de proyecto' }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('menuitem', { name: 'Exportar copia completa' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^cuadrolab-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  await download.saveAs('test-results/cuadrolab-backup.json');
+  expect((await stat('test-results/cuadrolab-backup.json')).size).toBeGreaterThan(500);
+
+  // Switch to another template, then restore the backup (including the saved version).
+  await page.getByRole('button', { name: 'Plantillas' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Vivienda · Grado básico/ })
+    .click();
+  await expect(page.getByRole('button', { name: 'Cambiar de proyecto' })).toContainText(
+    'Vivienda · Grado básico',
+  );
+  await page.getByRole('button', { name: 'Cambiar de proyecto' }).click();
+  await page.locator('input[type="file"]').nth(1).setInputFiles('test-results/cuadrolab-backup.json');
+  await expect(page.getByText('Copia restaurada correctamente.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cambiar de proyecto' })).toContainText(
+    'Vivienda · Grado elevado',
+  );
+  await expect(page.getByRole('button', { name: /^C\d+ · / })).toHaveCount(9);
+  await page.getByRole('tab', { name: 'Versiones' }).click();
+  await expect(page.locator('.versions-item strong')).toHaveText('Base');
+});
+
+test('has no serious accessibility violations in the main views', async ({ page }) => {
+  await gotoApp(page);
+  for (const view of ['Prototipo', 'Solar', 'Memoria', 'Versiones'] as const) {
+    if (view !== 'Prototipo') await page.getByRole('tab', { name: view }).click();
+    if (view === 'Solar') {
+      await page.getByRole('button', { name: 'Activar instalación solar' }).click();
+      await expect(page.locator('.solar-layout')).toBeVisible();
+    }
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    const serious = results.violations.filter((violation) =>
+      ['serious', 'critical'].includes(violation.impact ?? ''),
+    );
+    expect(
+      serious,
+      `${view}: ${serious.map((violation) => `${violation.id} (${violation.nodes.length})`).join(', ')}`,
+    ).toEqual([]);
+  }
+});
+
+test('keeps the production bundle within the performance budget', async () => {
+  const files = await readdir('dist/assets');
+  let jsGzip = 0;
+  let cssGzip = 0;
+  for (const file of files) {
+    const content = await readFile(`dist/assets/${file}`);
+    if (file.endsWith('.js')) jsGzip += gzipSync(content).byteLength;
+    if (file.endsWith('.css')) cssGzip += gzipSync(content).byteLength;
+  }
+  expect(jsGzip).toBeGreaterThan(80_000);
+  expect(jsGzip).toBeLessThan(400_000);
+  expect(cssGzip).toBeGreaterThan(10_000);
+  expect(cssGzip).toBeLessThan(80_000);
+});
+
+test('matches visual baselines for the prototype and solar views', async ({ page }) => {
+  await gotoApp(page);
+  await expect(page).toHaveScreenshot('prototype.png', {
+    animations: 'disabled',
+    maxDiffPixelRatio: 0.02,
+    mask: [page.locator('.toasts')],
+  });
+  await page.getByRole('button', { name: 'Plantillas' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Vivienda · Grado elevado \+ Solar/ })
+    .click();
+  await page.getByRole('tab', { name: 'Solar' }).click();
+  await expect(page.locator('.solar-layout')).toBeVisible();
+  await expect(page).toHaveScreenshot('solar.png', {
+    animations: 'disabled',
+    maxDiffPixelRatio: 0.02,
+    mask: [page.locator('.toasts')],
+  });
 });
 
 test.describe('mobile viewport', () => {

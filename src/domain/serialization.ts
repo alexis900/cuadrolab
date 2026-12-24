@@ -1,11 +1,15 @@
 import { clamp, deviceModules, getMcbs } from './calc';
 import { createId } from './ids';
 import { repairLayout } from './layout';
-import { rowsForEnclosure } from './rebt';
 import {
   IK_OPTIONS,
+  INSULATIONS,
+  INSTALLATION_METHODS,
   IP_OPTIONS,
+  LOCATION_PROFILES,
+  PHASES,
   ENCLOSURE_OPTIONS,
+  rowsForEnclosure,
 } from './rebt';
 import {
   EARTHING_SCHEMES,
@@ -28,17 +32,22 @@ import type {
   EnclosureModules,
   IgaDevice,
   IkRating,
+  InstallationMethod,
   InstallationType,
+  Insulation,
   IpRating,
   LoadSimulationState,
   LocationRoom,
   McbDevice,
+  PhaseId,
   Project,
+  ProjectSnapshot,
   RcdDevice,
   RcdSensitivity,
   RcdType,
   Section,
   SolarConfig,
+  SolarStringGroup,
   SpdDevice,
   SupplyLine,
   SupplySystem,
@@ -46,13 +55,24 @@ import type {
 } from './types';
 
 export const WORKSPACE_STORAGE_KEY = 'cuadrolab.workspace.v1';
+export const BACKUP_STORAGE_KEY = 'cuadrolab.backup.v1';
+export const WORKSPACE_VERSION = 2;
+export const PROJECT_SCHEMA_VERSION = 2;
 export const MAX_DEVICES = 80;
 export const MAX_PROJECTS = 40;
 
 export interface StoredWorkspace {
-  version: 1;
+  version: typeof WORKSPACE_VERSION;
   projects: Project[];
   activeProjectId: string;
+}
+
+export interface WorkspaceBackup {
+  version: typeof WORKSPACE_VERSION;
+  exportedAt: string;
+  generator: 'CuadroLab';
+  activeProjectId: string;
+  projects: Project[];
 }
 
 export type ParseProjectResult =
@@ -124,7 +144,7 @@ const RATINGS_RCD = [25, 40, 63] as const;
 const BREAKING = [3, 4.5, 6, 10] as const;
 const SENSITIVITIES: readonly RcdSensitivity[] = [30, 300];
 const RCD_TYPES: readonly RcdType[] = ['A', 'AC', 'F', 'B'];
-const CURVES: readonly Curve[] = ['B', 'C'];
+const CURVES: readonly Curve[] = ['B', 'C', 'D'];
 const SECTIONS: readonly Section[] = [1.5, 2.5, 4, 6, 10, 16, 25];
 const USES: readonly CircuitUse[] = ['lighting', 'other'];
 const POLES = [2, 4] as const;
@@ -191,6 +211,8 @@ function sanitizeDevice(raw: unknown, context: SanitizeContext): Device | null {
         sensitivity: raw.sensitivity,
         rcdType: raw.rcdType,
         poles: raw.poles,
+        selective: raw.selective === true,
+        dcLeakage6mA: raw.dcLeakage6mA === true,
       };
       return device;
     }
@@ -211,6 +233,16 @@ function sanitizeDevice(raw: unknown, context: SanitizeContext): Device | null {
       const breakingCapacity = isOneOf(raw.breakingCapacity, BREAKING)
         ? raw.breakingCapacity
         : 6;
+      const installationMethod: InstallationMethod = isOneOf(
+        raw.installationMethod,
+        INSTALLATION_METHODS,
+      )
+        ? raw.installationMethod
+        : 'B1';
+      const insulation: Insulation = isOneOf(raw.insulation, INSULATIONS)
+        ? raw.insulation
+        : 'PVC';
+      const phase: PhaseId = isOneOf(raw.phase, PHASES) ? raw.phase : 'L1';
       const device: McbDevice = {
         id,
         type: 'mcb',
@@ -229,6 +261,12 @@ function sanitizeDevice(raw: unknown, context: SanitizeContext): Device | null {
         cosPhi,
         use: raw.use,
         rcdId,
+        installationMethod,
+        insulation,
+        grouping: integerOr(raw.grouping, 1, 6, 1),
+        ambientTempC: numberOr(raw.ambientTempC, 10, 60, 40),
+        phase,
+        motorStartFactor: numberOr(raw.motorStartFactor, 1, 8, 1),
       };
       return device;
     }
@@ -248,6 +286,7 @@ function sanitizeDevice(raw: unknown, context: SanitizeContext): Device | null {
         in: 20,
         imax,
         up,
+        spdType: isOneOf(raw.spdType, [1, 2, 3] as const) ? raw.spdType : 2,
       };
       return device;
     }
@@ -365,14 +404,25 @@ function sanitizeSolarConfig(raw: unknown): SolarConfig {
     ),
     surplusPrice: numberOr(raw.surplusPrice, 0, 2, defaults.surplusPrice),
     investmentEur: numberOr(raw.investmentEur, 0, 1_000_000, defaults.investmentEur),
-    dcProtections:
-      typeof raw.dcProtections === 'boolean'
-        ? raw.dcProtections
-        : defaults.dcProtections,
-    acProtections:
-      typeof raw.acProtections === 'boolean'
-        ? raw.acProtections
-        : defaults.acProtections,
+    // Legacy boolean protection flags are mapped to numeric ratings on import.
+    dcIsolatorCurrentA: numberOr(
+      raw.dcIsolatorCurrentA,
+      0,
+      200,
+      raw.dcProtections === false ? 0 : defaults.dcIsolatorCurrentA,
+    ),
+    dcSpdImaxKa: numberOr(
+      raw.dcSpdImaxKa,
+      0,
+      200,
+      raw.dcProtections === false ? 0 : defaults.dcSpdImaxKa,
+    ),
+    acBreakerRatingA: numberOr(
+      raw.acBreakerRatingA,
+      0,
+      200,
+      raw.acProtections === false ? 0 : defaults.acBreakerRatingA,
+    ),
     dcCableSection: isOneOf(raw.dcCableSection, SOLAR_CABLE_SECTIONS)
       ? raw.dcCableSection
       : defaults.dcCableSection,
@@ -382,13 +432,78 @@ function sanitizeSolarConfig(raw: unknown): SolarConfig {
       ? raw.acCableSection
       : defaults.acCableSection,
     acCableLengthM: numberOr(raw.acCableLengthM, 0.5, 500, defaults.acCableLengthM),
+    shadingPercent: numberOr(raw.shadingPercent, 0, 100, defaults.shadingPercent),
+    extraGroups: sanitizeExtraGroups(raw.extraGroups),
+    batteryEnabled: typeof raw.batteryEnabled === 'boolean' ? raw.batteryEnabled : false,
+    batteryCapacityKwh: numberOr(
+      raw.batteryCapacityKwh,
+      0,
+      200,
+      defaults.batteryCapacityKwh,
+    ),
+    batteryEfficiencyPercent: numberOr(
+      raw.batteryEfficiencyPercent,
+      10,
+      100,
+      defaults.batteryEfficiencyPercent,
+    ),
+    batteryCycles: integerOr(raw.batteryCycles, 100, 20_000, defaults.batteryCycles),
+    batteryInvestmentEur: numberOr(
+      raw.batteryInvestmentEur,
+      0,
+      1_000_000,
+      defaults.batteryInvestmentEur,
+    ),
   };
+}
+
+function sanitizeExtraGroups(raw: unknown): SolarStringGroup[] {
+  if (!Array.isArray(raw)) return [];
+  const groups: SolarStringGroup[] = [];
+  for (const item of raw.slice(0, 4)) {
+    if (!isRecord(item)) continue;
+    const orientation = isOneOf(item.orientation, SOLAR_ORIENTATIONS)
+      ? item.orientation
+      : 'south';
+    groups.push({
+      modulesPerString: integerOr(item.modulesPerString, 1, 40, 6),
+      strings: integerOr(item.strings, 1, 20, 1),
+      orientation,
+      tiltDegrees: numberOr(item.tiltDegrees, 0, 90, 30),
+      shadingPercent: numberOr(item.shadingPercent, 0, 100, 0),
+    });
+  }
+  return groups;
+}
+
+function sanitizeSnapshots(raw: unknown, now: Date): ProjectSnapshot[] {
+  if (!Array.isArray(raw)) return [];
+  const snapshots: ProjectSnapshot[] = [];
+  const used = new Set<string>();
+  for (const item of raw.slice(-20)) {
+    if (!isRecord(item) || !isRecord(item.project)) continue;
+    let id = validId(item.id);
+    if (!id || used.has(id)) {
+      id = createId('snp');
+      while (used.has(id)) id = createId('snp');
+    }
+    used.add(id);
+    const name = cleanString(item.name, 60) ?? 'Snapshot';
+    const createdAt = isoDate(item.createdAt, now.toISOString());
+    const parsed = sanitizeProject(item.project, now, false, false);
+    if (!parsed) continue;
+    const { snapshots: _ignored, ...project } = parsed;
+    void _ignored;
+    snapshots.push({ id, name, createdAt, project });
+  }
+  return snapshots;
 }
 
 function sanitizeProject(
   raw: unknown,
   now: Date,
   freshId: boolean,
+  allowSnapshots = true,
 ): Project | null {
   if (!isRecord(raw)) return null;
   if (!isOneOf(raw.installation, INSTALLATIONS)) return null;
@@ -431,7 +546,7 @@ function sanitizeProject(
   const loadFactor = normalizeStoredLoadFactor(rawSimulation.loadFactor);
 
   return {
-    schemaVersion: 1,
+    schemaVersion: PROJECT_SCHEMA_VERSION,
     id,
     ...(name ? { name } : {}),
     ...(nameKey ? { nameKey } : {}),
@@ -446,6 +561,9 @@ function sanitizeProject(
     ikRating: raw.ikRating as IkRating,
     height,
     room: raw.room,
+    locationProfile: isOneOf(raw.locationProfile, LOCATION_PROFILES)
+      ? raw.locationProfile
+      : 'standard',
     supplyShortCircuitKa: numberOr(
       raw.supplyShortCircuitKa,
       0.5,
@@ -476,6 +594,14 @@ function sanitizeProject(
       20,
       POWER_SETTINGS_DEFAULTS.earthRodCount,
     ),
+    clientName: optionalString(raw.clientName, 80) ?? '',
+    clientAddress: optionalString(raw.clientAddress, 120) ?? '',
+    installerName: optionalString(raw.installerName, 80) ?? '',
+    installerLicense: optionalString(raw.installerLicense, 60) ?? '',
+    laborHours: numberOr(raw.laborHours, 0, 1000, 8),
+    laborRateEurPerHour: numberOr(raw.laborRateEurPerHour, 0, 500, 30),
+    marginPercent: numberOr(raw.marginPercent, 0, 100, 15),
+    vatPercent: numberOr(raw.vatPercent, 0, 100, 21),
     devices,
     simulation: {
       loadFactor,
@@ -483,6 +609,7 @@ function sanitizeProject(
     },
     loadSimulation: sanitizeLoadSimulation(raw.loadSimulation, devices),
     solar: sanitizeSolarConfig(raw.solar),
+    snapshots: allowSnapshots ? sanitizeSnapshots(raw.snapshots, now) : [],
   };
 }
 
@@ -492,10 +619,17 @@ function normalizeStoredLoadFactor(value: unknown): number {
   return Math.round(numeric * 20) / 20;
 }
 
-/** Loads a persisted workspace, tolerating corrupted entries. */
+/**
+ * Loads a persisted workspace, tolerating corrupted entries and migrating
+ * legacy version 1 workspaces (new project fields receive their defaults).
+ */
 export function parseStoredWorkspace(raw: unknown, now = new Date()): StoredWorkspace | null {
   if (!isRecord(raw)) return null;
   if (!Array.isArray(raw.projects)) return null;
+  const rawVersion = typeof raw.version === 'number' ? raw.version : 1;
+  if (!Number.isInteger(rawVersion) || rawVersion < 1 || rawVersion > WORKSPACE_VERSION) {
+    return null;
+  }
 
   const projects: Project[] = [];
   const ids = new Set<string>();
@@ -511,7 +645,33 @@ export function parseStoredWorkspace(raw: unknown, now = new Date()): StoredWork
   const activeProjectId =
     requestedActive && ids.has(requestedActive) ? requestedActive : projects[0]!.id;
 
-  return { version: 1, projects, activeProjectId };
+  return { version: WORKSPACE_VERSION, projects, activeProjectId };
+}
+
+/** Serialises every project (including version history) as a portable backup file. */
+export function serializeWorkspaceBackup(
+  workspace: StoredWorkspace,
+  now = new Date(),
+): string {
+  const backup: WorkspaceBackup = {
+    version: WORKSPACE_VERSION,
+    exportedAt: now.toISOString(),
+    generator: 'CuadroLab',
+    activeProjectId: workspace.activeProjectId,
+    projects: workspace.projects,
+  };
+  return `${JSON.stringify(backup, null, 2)}\n`;
+}
+
+/** Parses a full workspace backup, accepting legacy workspace-shaped files too. */
+export function parseWorkspaceBackup(text: string, now = new Date()): StoredWorkspace | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return parseStoredWorkspace(raw, now);
 }
 
 /** Parses an exported project file. Always assigns a fresh project id. */
@@ -524,6 +684,8 @@ export function parseProjectFile(text: string, now = new Date()): ParseProjectRe
   }
   const project = sanitizeProject(raw, now, true);
   if (!project) return { ok: false, error: 'invalidProject' };
+  // Portable files do not carry the local version history.
+  project.snapshots = [];
   return { ok: true, project };
 }
 
@@ -544,7 +706,7 @@ export function serializeProject(
 
 /** Small integrity check used by tests and storage. */
 export function isValidProject(project: Project): boolean {
-  if (project.schemaVersion !== 1) return false;
+  if (project.schemaVersion !== PROJECT_SCHEMA_VERSION) return false;
   if (project.devices.length > MAX_DEVICES) return false;
   const rows = rowsForEnclosure(project.enclosureModules);
   const rcdIds = new Set(

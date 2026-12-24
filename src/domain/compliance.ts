@@ -1,7 +1,9 @@
 import {
+  circuitCurrent,
   demandCurrent,
   freeModules,
   getCircuits,
+  phaseCurrents,
   requiredRcdCount,
   rcdsWithCircuitCount,
   totalPower,
@@ -9,6 +11,7 @@ import {
 } from './calc';
 import {
   EARTH_CONTACT_VOLTAGE_LIMIT,
+  MAGNETIC_TRIP_FACTOR,
   RECOMMENDED_EARTH_RESISTANCE_OHM,
   analyzeShortCircuit,
   estimateEarthResistance,
@@ -22,9 +25,10 @@ import {
   MAX_CIRCUITS_PER_RCD,
   MIN_BREAKING_CAPACITY,
   MIN_IK,
-  MIN_IP,
+  PROFILE_REQUIRED_CODES,
   ikNumber,
   ipNumber,
+  minimumIpForProfile,
   standardCircuitForCode,
 } from './rebt';
 import type {
@@ -39,6 +43,7 @@ import type {
   ParamValue,
   Project,
   RcdDevice,
+  SettingsSection,
   SpdDevice,
 } from './types';
 
@@ -52,6 +57,11 @@ interface CheckDraft {
   variant?: string;
   params?: Record<string, ParamValue>;
   deviceIds?: string[];
+  setting?: SettingsSection;
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 function byPosition<T extends Device>(devices: T[]): T[] {
@@ -108,6 +118,7 @@ export function analyzeProject(project: Project): Analysis {
       ...(draft.variant ? { variant: draft.variant } : {}),
       params: draft.params ?? {},
       deviceIds: unique(draft.deviceIds ?? []),
+      ...(draft.setting ? { setting: draft.setting } : {}),
     });
   };
 
@@ -164,6 +175,7 @@ export function analyzeProject(project: Project): Analysis {
         ik: project.supplyShortCircuitKa,
       },
       deviceIds: [iga.id],
+      setting: 'protection',
     });
   }
 
@@ -293,6 +305,22 @@ export function analyzeProject(project: Project): Analysis {
       params: { label: spd.label },
       deviceIds: [spd.id],
     });
+    const overheadType3 =
+      project.supplyLine === 'overhead' && spds.every((item) => item.spdType === 3);
+    const highUp = spds.some((item) => item.up > 1.5 + EPSILON);
+    const coordinationStatus: CheckStatus = overheadType3
+      ? 'fail'
+      : highUp
+        ? 'warn'
+        : 'pass';
+    add({
+      id: 'spd.coordination',
+      category: 'panel',
+      status: coordinationStatus,
+      standard: CHECK_STANDARDS.spdCoordination,
+      params: { type: spd.spdType, up: spd.up, uc: spd.uc },
+      deviceIds: coordinationStatus === 'pass' ? [] : spds.map((item) => item.id),
+    });
   } else if (project.supplyLine === 'overhead') {
     add({
       id: 'spd.required',
@@ -308,6 +336,44 @@ export function analyzeProject(project: Project): Analysis {
       standard: CHECK_STANDARDS.spd,
       variant: 'NotRequired',
     });
+  }
+
+  if (rcds.length > 0) {
+    const nonSelective300 = rcds.filter(
+      (rcd) => rcd.sensitivity === 300 && !rcd.selective,
+    );
+    const selective300 = rcds.filter(
+      (rcd) => rcd.sensitivity === 300 && rcd.selective,
+    );
+    const has30 = rcds.some((rcd) => rcd.sensitivity === 30);
+    if (nonSelective300.length > 0) {
+      add({
+        id: 'rcd.selectivity',
+        category: 'panel',
+        status: 'warn',
+        standard: CHECK_STANDARDS.rcdSelectivity,
+        params: { rcds: nonSelective300.map((rcd) => rcd.label) },
+        deviceIds: nonSelective300.map((rcd) => rcd.id),
+      });
+    } else if (selective300.length > 0 && has30) {
+      add({
+        id: 'rcd.selectivity',
+        category: 'panel',
+        status: 'pass',
+        standard: CHECK_STANDARDS.rcdSelectivity,
+        variant: 'Mixed',
+        params: { selective: selective300.length },
+      });
+    } else {
+      add({
+        id: 'rcd.selectivity',
+        category: 'panel',
+        status: 'pass',
+        standard: CHECK_STANDARDS.rcdSelectivity,
+        variant: 'Simple',
+        params: { count: rcds.length },
+      });
+    }
   }
 
   if (isDwelling) {
@@ -349,6 +415,7 @@ export function analyzeProject(project: Project): Analysis {
           ik: project.supplyShortCircuitKa,
         },
         deviceIds: offending.map((mcb) => mcb.id),
+        setting: 'protection',
       });
     } else {
       add({
@@ -361,6 +428,7 @@ export function analyzeProject(project: Project): Analysis {
           minBreaking: Math.min(...mcbs.map((mcb) => mcb.breakingCapacity)),
           ik: project.supplyShortCircuitKa,
         },
+        setting: 'protection',
       });
     }
   }
@@ -382,6 +450,7 @@ export function analyzeProject(project: Project): Analysis {
           minThreshold: Math.min(...failures.map((item) => item.magneticThresholdA)),
         },
         deviceIds: failures.map((item) => item.deviceId),
+        setting: 'protection',
       });
     } else {
       const worst = shortCircuit.circuits.reduce((currentWorst, item) =>
@@ -397,6 +466,7 @@ export function analyzeProject(project: Project): Analysis {
           minCode: worst.code,
           minThreshold: worst.magneticThresholdA,
         },
+        setting: 'protection',
       });
     }
   }
@@ -417,6 +487,7 @@ export function analyzeProject(project: Project): Analysis {
         ratio: Math.round((iga.rating / Math.max(1, maxMcb)) * 100) / 100,
         recommended: 1.6,
       },
+      setting: 'protection',
     });
   }
 
@@ -552,6 +623,69 @@ export function analyzeProject(project: Project): Analysis {
     }
   }
 
+  const motorMcbs = mcbs.filter((mcb) => mcb.motorStartFactor > 1 + EPSILON);
+  if (motorMcbs.length > 0) {
+    const motorChecks = motorMcbs.map((mcb) => {
+      const startCurrent = mcb.motorStartFactor * circuitCurrent(mcb);
+      const threshold = MAGNETIC_TRIP_FACTOR[mcb.curve] * mcb.rating;
+      return {
+        mcb,
+        startCurrent,
+        threshold,
+        ok: startCurrent <= threshold + EPSILON,
+      };
+    });
+    const motorFailures = motorChecks.filter((item) => !item.ok);
+    if (motorFailures.length > 0) {
+      const worst = motorFailures.reduce((currentWorst, item) =>
+        item.startCurrent - item.threshold > currentWorst.startCurrent - currentWorst.threshold
+          ? item
+          : currentWorst,
+      );
+      add({
+        id: 'circuits.motorStart',
+        category: 'circuits',
+        status: 'warn',
+        standard: CHECK_STANDARDS.motorStart,
+        params: {
+          circuits: motorFailures.map((item) => item.mcb.code),
+          start: round2(worst.startCurrent),
+          threshold: round2(worst.threshold),
+        },
+        deviceIds: motorFailures.map((item) => item.mcb.id),
+      });
+    } else {
+      add({
+        id: 'circuits.motorStart',
+        category: 'circuits',
+        status: 'pass',
+        standard: CHECK_STANDARDS.motorStart,
+        params: { circuits: motorChecks.map((item) => item.mcb.code) },
+      });
+    }
+  }
+
+  if (project.system === 'tri' && circuits.length > 0) {
+    const loads = phaseCurrents(project);
+    const maxLoad = Math.max(loads.L1, loads.L2, loads.L3);
+    const minLoad = Math.min(loads.L1, loads.L2, loads.L3);
+    const imbalance = maxLoad > 0 ? ((maxLoad - minLoad) / maxLoad) * 100 : 0;
+    add({
+      id: 'circuits.phaseBalance',
+      category: 'circuits',
+      status: imbalance > 20 + EPSILON ? 'warn' : 'pass',
+      standard: CHECK_STANDARDS.phaseBalance,
+      params: {
+        l1: round2(loads.L1),
+        l2: round2(loads.L2),
+        l3: round2(loads.L3),
+        max: round2(maxLoad),
+        imbalance: Math.round(imbalance * 10) / 10,
+        limit: 20,
+      },
+    });
+  }
+
   const standardized = isDwelling
     ? mcbs.filter((mcb) => standardCircuitForCode(mcb.code) !== undefined)
     : [];
@@ -594,13 +728,16 @@ export function analyzeProject(project: Project): Analysis {
     params: { used, total: project.enclosureModules, free },
   });
 
-  const ipStatus: CheckStatus = ipNumber(project.ipRating) < ipNumber(MIN_IP) ? 'fail' : 'pass';
+  const minimumIp = minimumIpForProfile(project.locationProfile);
+  const ipStatus: CheckStatus =
+    ipNumber(project.ipRating) < ipNumber(minimumIp) ? 'fail' : 'pass';
   add({
     id: 'enclosure.ip',
     category: 'enclosure',
     status: ipStatus,
     standard: CHECK_STANDARDS.enclosureIp,
-    params: { value: project.ipRating, minimum: MIN_IP },
+    params: { value: project.ipRating, minimum: minimumIp },
+    setting: 'enclosure',
   });
 
   const ikStatus: CheckStatus = ikNumber(project.ikRating) < ikNumber(MIN_IK) ? 'fail' : 'pass';
@@ -610,6 +747,7 @@ export function analyzeProject(project: Project): Analysis {
     status: ikStatus,
     standard: CHECK_STANDARDS.enclosureIk,
     params: { value: project.ikRating, minimum: MIN_IK },
+    setting: 'enclosure',
   });
 
   if (isDwelling) {
@@ -643,6 +781,98 @@ export function analyzeProject(project: Project): Analysis {
       status: forbidden ? 'fail' : ideal ? 'pass' : 'warn',
       standard: CHECK_STANDARDS.enclosureLocation,
       params: { room: `@rooms.${project.room}` },
+      setting: 'location',
+    });
+  }
+
+  /* ------------------------------------------------------ Location profile */
+
+  const profile = project.locationProfile;
+  const profileLabel = `@profiles.${profile}`;
+  const presentCodes = new Set(mcbs.map((mcb) => mcb.code.trim().toUpperCase()));
+  const requiredProfileCodes = PROFILE_REQUIRED_CODES[profile];
+  const missingProfileCodes = requiredProfileCodes.filter((code) => !presentCodes.has(code));
+  if (requiredProfileCodes.length === 0) {
+    add({
+      id: 'location.circuits',
+      category: 'enclosure',
+      status: 'pass',
+      standard: CHECK_STANDARDS.locationCircuits,
+      variant: 'None',
+      params: { profile: profileLabel },
+      setting: 'location',
+    });
+  } else if (missingProfileCodes.length > 0) {
+    add({
+      id: 'location.circuits',
+      category: 'enclosure',
+      status: 'fail',
+      standard: CHECK_STANDARDS.locationCircuits,
+      params: { profile: profileLabel, circuits: [...missingProfileCodes] },
+      setting: 'location',
+    });
+  } else {
+    add({
+      id: 'location.circuits',
+      category: 'enclosure',
+      status: 'pass',
+      standard: CHECK_STANDARDS.locationCircuits,
+      params: { profile: profileLabel, circuits: [...requiredProfileCodes] },
+      setting: 'location',
+    });
+  }
+
+  if (profile === 'standard') {
+    add({
+      id: 'location.rcd',
+      category: 'enclosure',
+      status: 'pass',
+      standard: CHECK_STANDARDS.locationRcd,
+      variant: 'None',
+      params: { profile: profileLabel },
+      setting: 'location',
+    });
+  } else if (profile === 'evCharging') {
+    const evCircuits = mcbs.filter((mcb) => mcb.code.trim().toUpperCase() === 'C13');
+    const rcdById = new Map(rcds.map((rcd) => [rcd.id, rcd]));
+    const compatible = evCircuits.map((mcb) => {
+      const rcd = mcb.rcdId ? rcdById.get(mcb.rcdId) : undefined;
+      const ok =
+        rcd !== undefined &&
+        rcd.sensitivity === 30 &&
+        (rcd.rcdType === 'B' ||
+          ((rcd.rcdType === 'A' || rcd.rcdType === 'F') && rcd.dcLeakage6mA));
+      return { mcb, rcd, ok };
+    });
+    const allOk = evCircuits.length > 0 && compatible.every((item) => item.ok);
+    const offending = compatible.filter((item) => !item.ok).map((item) => item.mcb.id);
+    add({
+      id: 'location.rcd',
+      category: 'enclosure',
+      status: allOk ? 'pass' : 'fail',
+      standard: CHECK_STANDARDS.locationRcd,
+      variant: 'Ev',
+      params: { label: compatible[0]?.rcd?.label ?? '' },
+      deviceIds: allOk ? [] : offending,
+      setting: 'location',
+    });
+  } else {
+    const rcdById = new Map(rcds.map((rcd) => [rcd.id, rcd]));
+    const offending = mcbs.filter((mcb) => {
+      const rcd = mcb.rcdId ? rcdById.get(mcb.rcdId) : undefined;
+      return !rcd || rcd.sensitivity !== 30;
+    });
+    add({
+      id: 'location.rcd',
+      category: 'enclosure',
+      status: offending.length > 0 ? 'fail' : 'pass',
+      standard: CHECK_STANDARDS.locationRcd,
+      params: {
+        profile: profileLabel,
+        circuits: offending.length > 0 ? mcbCodes(offending) : [],
+      },
+      deviceIds: offending.map((mcb) => mcb.id),
+      setting: 'location',
     });
   }
 
@@ -656,6 +886,7 @@ export function analyzeProject(project: Project): Analysis {
       standard: CHECK_STANDARDS.earthingConductor,
       variant: 'Empty',
       params: { section: project.earthConductorSection },
+      setting: 'protection',
     });
   } else {
     const maxPhaseSection = Math.max(
@@ -672,6 +903,7 @@ export function analyzeProject(project: Project): Analysis {
         required,
         maxPhaseSection,
       },
+      setting: 'protection',
     });
   }
 
@@ -688,6 +920,7 @@ export function analyzeProject(project: Project): Analysis {
         resistance: roundedEarthResistance,
         recommended: RECOMMENDED_EARTH_RESISTANCE_OHM,
       },
+      setting: 'protection',
     });
     add({
       id: 'earthing.coordination',
@@ -699,6 +932,7 @@ export function analyzeProject(project: Project): Analysis {
         scheme: `@earthing.${project.earthingScheme.toLowerCase()}`,
         resistance: roundedEarthResistance,
       },
+      setting: 'protection',
     });
   } else {
     add({
@@ -714,6 +948,7 @@ export function analyzeProject(project: Project): Analysis {
         length: project.earthRodLengthM,
         resistivity: project.earthResistivityOhmM,
       },
+      setting: 'protection',
     });
 
     if (rcds.length === 0) {
@@ -727,6 +962,7 @@ export function analyzeProject(project: Project): Analysis {
           resistance: roundedEarthResistance,
           limitVoltage: EARTH_CONTACT_VOLTAGE_LIMIT,
         },
+        setting: 'protection',
       });
     } else {
       const sensitivity = Math.max(...rcds.map((rcd) => rcd.sensitivity));
@@ -744,6 +980,7 @@ export function analyzeProject(project: Project): Analysis {
           limitVoltage: EARTH_CONTACT_VOLTAGE_LIMIT,
           limitOhm: Math.round(limitOhm),
         },
+        setting: 'protection',
       });
     }
   }

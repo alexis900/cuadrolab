@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeProject } from './domain/compliance';
 import { parseProjectLink, type DeepLinkResult } from './domain/deepLink';
-import { parseProjectFile, serializeProject } from './domain/serialization';
+import {
+  WORKSPACE_VERSION,
+  parseProjectFile,
+  parseWorkspaceBackup,
+  serializeProject,
+  serializeWorkspaceBackup,
+} from './domain/serialization';
 import { isIgaLive } from './domain/simulation';
 import { createProjectFromTemplate, type TemplateId } from './domain/templates';
 import type {
@@ -9,6 +15,7 @@ import type {
   DeviceType,
   Project,
   ProjectSettingsPatch,
+  SettingsSection,
 } from './domain/types';
 import { useI18n } from './i18n';
 import { projectDisplayName } from './i18n/display';
@@ -16,7 +23,7 @@ import { useWorkspace } from './state/useWorkspace';
 import { BoardView } from './components/BoardView';
 import { Header, type Theme } from './components/Header';
 import { HelpModal } from './components/HelpModal';
-import { Activity } from './components/IconMCP';
+import { Activity, Layers } from './components/IconMCP';
 import { Inspector, type InspectorTab } from './components/Inspector';
 import { LabelsView } from './components/LabelsView';
 import { Library } from './components/Library';
@@ -28,11 +35,31 @@ import { StatusBar } from './components/StatusBar';
 import { TemplatesModal } from './components/TemplatesModal';
 import { Toasts, useToasts } from './components/Toasts';
 import { Toolbar, type ViewId } from './components/Toolbar';
+import { TourModal } from './components/TourModal';
 import { EnclosureView } from './components/EnclosureView';
 import { UnifilarView } from './components/UnifilarView';
+import { VersionsView } from './components/VersionsView';
 import { downloadBlob, slugify } from './utils/download';
 
 const THEME_STORAGE_KEY = 'cuadrolab.theme';
+const TOUR_STORAGE_KEY = 'cuadrolab.tour.v1';
+const PRESENTATION_STORAGE_KEY = 'cuadrolab.presentation.v1';
+
+function detectPresentation(): boolean {
+  try {
+    return localStorage.getItem(PRESENTATION_STORAGE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+function detectTourPending(): boolean {
+  try {
+    return localStorage.getItem(TOUR_STORAGE_KEY) !== 'seen';
+  } catch {
+    return true;
+  }
+}
 
 function detectTheme(): Theme {
   try {
@@ -70,6 +97,12 @@ export default function App() {
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('props');
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState<boolean>(detectTourPending);
+  const [presentation, setPresentation] = useState<boolean>(detectPresentation);
+  const [settingsFocus, setSettingsFocus] = useState<{
+    section: SettingsSection;
+    nonce: number;
+  } | null>(null);
   const [clipboard, setClipboard] = useState<Device | null>(null);
   const [online, setOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -87,6 +120,23 @@ export default function App() {
       // Theme still applies for the session.
     }
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PRESENTATION_STORAGE_KEY, presentation ? 'on' : 'off');
+    } catch {
+      // Presentation mode still applies for the session.
+    }
+  }, [presentation]);
+
+  const closeTour = () => {
+    setTourOpen(false);
+    try {
+      localStorage.setItem(TOUR_STORAGE_KEY, 'seen');
+    } catch {
+      // Ignore unavailable storage.
+    }
+  };
 
   useEffect(() => {
     document.title = t('app.documentTitle', { project: projectName });
@@ -123,6 +173,16 @@ export default function App() {
   const openCompliance = () => {
     if (activeView !== 'design') setActiveView('design');
     setInspectorTab('rebt');
+  };
+
+  const handleOpenSettings = (section: SettingsSection) => {
+    if (activeView !== 'design') setActiveView('design');
+    setSelectedId(null);
+    setInspectorTab('props');
+    setSettingsFocus((previous) => ({
+      section,
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
   };
 
   const handleSelectProject = (projectId: string) => {
@@ -309,6 +369,34 @@ export default function App() {
     push('toast.imported', 'success');
   };
 
+  const handleExportBackup = () => {
+    const json = serializeWorkspaceBackup({
+      version: WORKSPACE_VERSION,
+      projects,
+      activeProjectId: workspace.activeProjectId,
+    });
+    const date = new Date().toISOString().slice(0, 10);
+    downloadBlob(
+      new Blob([json], { type: 'application/json' }),
+      `cuadrolab-backup-${date}.json`,
+    );
+    push('toast.backupExported', 'success');
+  };
+
+  const handleImportBackupText = (text: string) => {
+    const parsed = parseWorkspaceBackup(text);
+    if (!parsed) {
+      push('toast.backupInvalid', 'error');
+      return;
+    }
+    workspace.restoreWorkspace(parsed);
+    setSelectedId(null);
+    setInspectorTab('props');
+    setActiveView('design');
+    setSettingsFocus(null);
+    push('toast.backupImported', 'success');
+  };
+
   const handleSimToggle = (deviceId: string) => {
     workspace.simulate({ type: 'toggle', deviceId });
   };
@@ -392,7 +480,7 @@ export default function App() {
   const simLive = isIgaLive(project);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${presentation ? ' presentation-mode' : ''}`}>
       <Header
         project={project}
         projects={projects}
@@ -404,9 +492,22 @@ export default function App() {
         onDuplicateProject={handleDuplicateProject}
         onDeleteProject={handleDeleteProject}
         onImportText={handleImportText}
+        onExportBackup={handleExportBackup}
+        onImportBackupText={handleImportBackupText}
+        presentation={presentation}
+        onTogglePresentation={() => setPresentation((current) => !current)}
         onOpenHelp={() => setHelpOpen(true)}
         onOpenCompliance={openCompliance}
       />
+      {presentation ? (
+        <div className="presentation-banner" role="status">
+          <Layers size={15} />
+          <span>{t('presentation.badge')}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPresentation(false)}>
+            {t('presentation.exit')}
+          </button>
+        </div>
+      ) : null}
 
       <Toolbar
         activeView={activeView}
@@ -457,8 +558,11 @@ export default function App() {
                 onDuplicateDevice={handleDuplicateDevice}
                 onDeleteDevice={handleDeleteDevice}
                 onSetCircuitRcd={handleSetCircuitRcd}
+                onApplyRecommendedSection={workspace.applyRecommendedSection}
                 onClearSelection={() => setSelectedId(null)}
                 onOpenDevice={(deviceId) => selectDevice(deviceId)}
+                onOpenSettings={handleOpenSettings}
+                settingsFocus={settingsFocus}
               />
             </div>
           ) : null}
@@ -518,10 +622,21 @@ export default function App() {
           {activeView === 'labels' ? (
             <LabelsView project={project} onGoToDesign={() => setActiveView('design')} />
           ) : null}
+
+          {activeView === 'versions' ? (
+            <VersionsView
+              project={project}
+              projects={projects}
+              onCreateSnapshot={workspace.createSnapshot}
+              onDeleteSnapshot={workspace.deleteSnapshot}
+              onRestoreSnapshot={workspace.restoreSnapshot}
+              onNotify={(key, tone) => push(key, tone)}
+            />
+          ) : null}
         </div>
       </main>
 
-      <StatusBar saveState={saveState} online={online} />
+      <StatusBar saveState={saveState} online={online} storageError={workspace.storageError} />
       <Toasts toasts={toasts} dismiss={dismiss} />
 
       <TemplatesModal
@@ -529,7 +644,15 @@ export default function App() {
         onClose={() => setTemplatesOpen(false)}
         onSelectTemplate={handleSelectTemplate}
       />
-      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <HelpModal
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        onOpenTour={() => {
+          setHelpOpen(false);
+          setTourOpen(true);
+        }}
+      />
+      <TourModal open={tourOpen} onClose={closeTour} />
     </div>
   );
 }

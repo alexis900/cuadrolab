@@ -11,6 +11,7 @@ import { Modal } from './Modal';
 interface HelpModalProps {
   open: boolean;
   onClose: () => void;
+  onOpenTour: () => void;
 }
 
 const STEPS = [
@@ -38,9 +39,10 @@ const SCOPE = [
   'help.scope23',
   'help.scope24',
   'help.scope25',
+  'help.scope30',
 ] as const;
 
-export function HelpModal({ open, onClose }: HelpModalProps) {
+export function HelpModal({ open, onClose, onOpenTour }: HelpModalProps) {
   const { t } = useI18n();
   return (
     <Modal
@@ -89,6 +91,11 @@ export function HelpModal({ open, onClose }: HelpModalProps) {
       <div className="help-disclaimer">
         <Info size={17} />
         <p>{t('help.scopeDisclaimer')}</p>
+      </div>
+      <div className="modal-actions">
+        <button type="button" className="btn btn-secondary" onClick={onOpenTour}>
+          {t('tour.open')}
+        </button>
       </div>
     </Modal>
   );

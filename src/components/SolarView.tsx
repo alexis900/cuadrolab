@@ -1,11 +1,13 @@
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import {
   SOLAR_CABLE_SECTIONS,
   SOLAR_FUSE_MIN_STRINGS,
+  SOLAR_MAX_EXTRA_GROUPS,
   SOLAR_ORIENTATIONS,
   SOLAR_ZONES,
   SOLAR_ZONE_YIELD,
   analyzeSolar,
+  optimalTiltForZone,
   type SolarHourlyPoint,
 } from '../domain/solar';
 import type {
@@ -14,21 +16,27 @@ import type {
   SelfConsumptionMode,
   SolarConfig,
   SolarOrientationId,
+  SolarStringGroup,
   SolarZoneId,
 } from '../domain/types';
 import { useI18n } from '../i18n';
+import { projectDisplayName } from '../i18n/display';
+import { downloadSolarPng, downloadSolarSvg } from '../utils/exportSolar';
 import { Field, NumberInput } from './fields';
 import {
   Bolt,
   CircleCheck,
+  Download,
   FuseBox,
   Gauge,
   Info,
+  Plus,
   ShieldCheck,
   Sun,
   WarningTriangle,
   XCircle,
 } from './IconMCP';
+import { SolarDiagram } from './SolarDiagram';
 
 interface SolarViewProps {
   project: Project;
@@ -179,9 +187,31 @@ function CheckStatusIcon({ status }: { status: 'pass' | 'warn' | 'fail' }) {
 }
 
 export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
-  const { t, formatNumber } = useI18n();
+  const { t, formatNumber, locale } = useI18n();
   const solar = project.solar;
   const analysis = useMemo(() => analyzeSolar(solar), [solar]);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [exporting, setExporting] = useState<'svg' | 'png' | null>(null);
+  const projectName = projectDisplayName(project, locale, t);
+
+  const handleExport = async (format: 'svg' | 'png') => {
+    if (!svgRef.current) return;
+    setExporting(format);
+    try {
+      if (format === 'svg') await downloadSolarSvg(svgRef.current, projectName);
+      else await downloadSolarPng(svgRef.current, projectName);
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const updateExtraGroup = (index: number, patch: Partial<SolarStringGroup>) => {
+    onUpdateSolar({
+      extraGroups: solar.extraGroups.map((group, groupIndex) =>
+        groupIndex === index ? { ...group, ...patch } : group,
+      ),
+    });
+  };
 
   const fmt = (value: number, decimals = 0) =>
     formatNumber(value, { maximumFractionDigits: decimals });
@@ -204,7 +234,13 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
   const fuseCheck = analysis.checks.find((check) => check.id === 'solar.dcFuse');
   const fuseTone =
     fuseCheck?.status === 'fail' ? 'is-bad' : fuseCheck?.status === 'warn' ? 'is-warn' : '';
-  const fuseRequired = solar.strings >= SOLAR_FUSE_MIN_STRINGS;
+  const maxGroupStrings = Math.max(1, ...analysis.groups.map((group) => group.strings));
+  const fuseRequired = maxGroupStrings >= SOLAR_FUSE_MIN_STRINGS;
+  const dcProtectionsOk =
+    analysis.checks.find((check) => check.id === 'solar.dcProtections')?.status === 'pass';
+  const acProtectionsOk =
+    analysis.checks.find((check) => check.id === 'solar.acProtections')?.status === 'pass';
+  const optimalTilt = optimalTiltForZone(solar.zone);
 
   const statusIcon =
     analysis.status === 'pass' ? (
@@ -327,7 +363,7 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                 </span>
                 <div
                   className={`solar-flow-node solar-flow-dc${
-                    solar.dcProtections ? '' : ' is-missing'
+                    dcProtectionsOk ? '' : ' is-missing'
                   }`}
                 >
                   <span className="solar-flow-icon" aria-hidden="true">
@@ -335,8 +371,11 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                   </span>
                   <strong>{t('solar.block.dc')}</strong>
                   <small>
-                    {solar.dcProtections
-                      ? t('solar.block.dcValue')
+                    {dcProtectionsOk
+                      ? t('solar.block.dcValue', {
+                          isolator: fmt(solar.dcIsolatorCurrentA, 0),
+                          spd: fmt(solar.dcSpdImaxKa, 0),
+                        })
                       : t('solar.block.dcMissing')}
                   </small>
                 </div>
@@ -352,12 +391,31 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                     {t('solar.block.inverterValue', { kw: fmt(solar.inverterAcKw, 1) })}
                   </small>
                 </div>
+                {solar.batteryEnabled ? (
+                  <>
+                    <span className="solar-flow-arrow" aria-hidden="true">
+                      →
+                    </span>
+                    <div className="solar-flow-node solar-flow-grid">
+                      <span className="solar-flow-icon" aria-hidden="true">
+                        <Gauge size={20} />
+                      </span>
+                      <strong>{t('solar.block.battery')}</strong>
+                      <small>
+                        {t('solar.block.batteryValue', {
+                          capacity: fmt(solar.batteryCapacityKwh, 1),
+                          kw: fmt(solar.inverterAcKw, 1),
+                        })}
+                      </small>
+                    </div>
+                  </>
+                ) : null}
                 <span className="solar-flow-arrow" aria-hidden="true">
                   →
                 </span>
                 <div
                   className={`solar-flow-node solar-flow-ac${
-                    solar.acProtections ? '' : ' is-missing'
+                    acProtectionsOk ? '' : ' is-missing'
                   }`}
                 >
                   <span className="solar-flow-icon" aria-hidden="true">
@@ -365,8 +423,10 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                   </span>
                   <strong>{t('solar.block.ac')}</strong>
                   <small>
-                    {solar.acProtections
-                      ? t('solar.block.acValue')
+                    {acProtectionsOk
+                      ? t('solar.block.acValue', {
+                          breaker: fmt(solar.acBreakerRatingA, 0),
+                        })
                       : t('solar.block.acMissing')}
                   </small>
                 </div>
@@ -390,6 +450,39 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                   <strong>{t('solar.block.grid')}</strong>
                   <small>{t('solar.block.gridValue')}</small>
                 </div>
+              </div>
+            </section>
+
+            <section className="solar-card">
+              <div className="solar-card-head">
+                <h2>{t('solar.diagram.title')}</h2>
+                <div className="solar-export no-print">
+                  <button
+                    type="button"
+                    className="report-export-btn"
+                    disabled={exporting !== null}
+                    aria-label={t('solar.exportSvg')}
+                    title={t('solar.exportSvg')}
+                    onClick={() => void handleExport('svg')}
+                  >
+                    <Download size={13} />
+                    SVG
+                  </button>
+                  <button
+                    type="button"
+                    className="report-export-btn"
+                    disabled={exporting !== null}
+                    aria-label={t('solar.exportPng')}
+                    title={t('solar.exportPng')}
+                    onClick={() => void handleExport('png')}
+                  >
+                    <Download size={13} />
+                    PNG
+                  </button>
+                </div>
+              </div>
+              <div className="solar-diagram-wrap">
+                <SolarDiagram project={project} svgRef={svgRef} />
               </div>
             </section>
 
@@ -460,7 +553,7 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                         })}
                   </strong>
                   <span>
-                    {t('solar.cabling.fuseNote', { strings: solar.strings })}
+                    {t('solar.cabling.fuseNote', { strings: maxGroupStrings })}
                   </span>
                   <span>
                     {fuseRequired
@@ -470,6 +563,83 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                 </article>
               </div>
             </section>
+
+            {solar.batteryEnabled ? (
+              <section className="solar-card">
+                <div className="solar-card-head">
+                  <h2>{t('solar.section.battery')}</h2>
+                </div>
+                <div className="solar-balance-grid">
+                  <div>
+                    <span>{t('solar.battery.without')}</span>
+                    <strong>
+                      {t('solar.battery.savings', {
+                        without: fmt(analysis.savingsWithoutBatteryEur, 0),
+                        with: fmt(analysis.savingsWithoutBatteryEur, 0),
+                      })}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>{t('solar.battery.with')}</span>
+                    <strong>
+                      {t('solar.battery.savings', {
+                        without: fmt(analysis.savingsWithoutBatteryEur, 0),
+                        with: fmt(analysis.annualSavingsEur, 0),
+                      })}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>{t('solar.metric.production')}</span>
+                    <strong>
+                      {t('solar.battery.payback', {
+                        without:
+                          analysis.paybackWithoutBatteryYears !== null
+                            ? fmt(analysis.paybackWithoutBatteryYears, 1)
+                            : t('solar.battery.none'),
+                        with:
+                          analysis.paybackYears !== null
+                            ? fmt(analysis.paybackYears, 1)
+                            : t('solar.battery.none'),
+                      })}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>{t('solar.battery.throughput')}</span>
+                    <strong>
+                      {t('solar.battery.throughput', {
+                        kwh: fmt(analysis.batteryDischargedKwh, 0),
+                      })}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>{t('solar.battery.cyclesYear')}</span>
+                    <strong>
+                      {t('solar.battery.cyclesYear', {
+                        cycles: fmt(analysis.batteryCyclesPerYear, 1),
+                      })}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>{t('solar.battery.lifetime')}</span>
+                    <strong>
+                      {analysis.batteryLifetimeYears !== null
+                        ? t('solar.battery.lifetime', {
+                            years: fmt(analysis.batteryLifetimeYears, 1),
+                          })
+                        : t('solar.battery.none')}
+                    </strong>
+                  </div>
+                </div>
+                <p className="solar-note">
+                  {analysis.batteryPaybackYears !== null
+                    ? `${t('solar.battery.paybackBattery', {
+                        years: fmt(analysis.batteryPaybackYears, 1),
+                      })} · `
+                    : ''}
+                  {t('solar.battery.note')}
+                </p>
+              </section>
+            ) : null}
 
             <section className="solar-card">
               <div className="solar-card-head">
@@ -763,6 +933,16 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                     onChange={(value) => onUpdateSolar({ tiltDegrees: value })}
                   />
                 </Field>
+                <Field label={t('solar.config.field.shadingPercent')}>
+                  <NumberInput
+                    value={solar.shadingPercent}
+                    min={0}
+                    max={100}
+                    step={1}
+                    suffix="%"
+                    onChange={(value) => onUpdateSolar({ shadingPercent: value })}
+                  />
+                </Field>
                 <Field label={t('solar.config.field.systemLossPercent')}>
                   <NumberInput
                     value={solar.systemLossPercent}
@@ -814,6 +994,130 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                   />
                 </Field>
               </div>
+              <button
+                type="button"
+                className="solar-optimal-tilt"
+                onClick={() => onUpdateSolar({ tiltDegrees: optimalTilt })}
+              >
+                <Sun size={14} />
+                {t('solar.config.optimalTilt', { tilt: formatNumber(optimalTilt) })}
+              </button>
+            </section>
+
+            <section className="solar-config-section">
+              <h3>{t('solar.config.groups')}</h3>
+              {solar.extraGroups.map((group, index) => (
+                <div className="solar-group" key={index}>
+                  <div className="solar-group-head">
+                    <strong>{t('solar.group.title', { number: index + 2 })}</strong>
+                    <button
+                      type="button"
+                      className="solar-group-remove"
+                      aria-label={t('solar.group.remove', { number: index + 2 })}
+                      title={t('solar.group.remove', { number: index + 2 })}
+                      onClick={() =>
+                        onUpdateSolar({
+                          extraGroups: solar.extraGroups.filter(
+                            (_, groupIndex) => groupIndex !== index,
+                          ),
+                        })
+                      }
+                    >
+                      <XCircle size={15} />
+                    </button>
+                  </div>
+                  <div className="field-grid">
+                    <Field label={t('solar.group.modulesPerString')}>
+                      <NumberInput
+                        value={group.modulesPerString}
+                        min={1}
+                        max={40}
+                        step={1}
+                        onChange={(value) =>
+                          updateExtraGroup(index, {
+                            modulesPerString: Math.round(value),
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field label={t('solar.group.strings')}>
+                      <NumberInput
+                        value={group.strings}
+                        min={1}
+                        max={20}
+                        step={1}
+                        onChange={(value) =>
+                          updateExtraGroup(index, { strings: Math.round(value) })
+                        }
+                      />
+                    </Field>
+                    <Field label={t('solar.group.orientation')}>
+                      <select
+                        className="input"
+                        value={group.orientation}
+                        onChange={(event) =>
+                          updateExtraGroup(index, {
+                            orientation: event.target.value as SolarOrientationId,
+                          })
+                        }
+                      >
+                        {SOLAR_ORIENTATIONS.map((orientation) => (
+                          <option key={orientation} value={orientation}>
+                            {t(`solar.orientations.${orientation}`)}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label={t('solar.group.tiltDegrees')}>
+                      <NumberInput
+                        value={group.tiltDegrees}
+                        min={0}
+                        max={90}
+                        step={1}
+                        suffix="°"
+                        onChange={(value) =>
+                          updateExtraGroup(index, { tiltDegrees: value })
+                        }
+                      />
+                    </Field>
+                    <Field label={t('solar.group.shadingPercent')}>
+                      <NumberInput
+                        value={group.shadingPercent}
+                        min={0}
+                        max={100}
+                        step={1}
+                        suffix="%"
+                        onChange={(value) =>
+                          updateExtraGroup(index, { shadingPercent: value })
+                        }
+                      />
+                    </Field>
+                  </div>
+                </div>
+              ))}
+              {solar.extraGroups.length < SOLAR_MAX_EXTRA_GROUPS ? (
+                <button
+                  type="button"
+                  className="solar-add-group"
+                  onClick={() =>
+                    onUpdateSolar({
+                      extraGroups: [
+                        ...solar.extraGroups,
+                        {
+                          modulesPerString: solar.modulesPerString,
+                          strings: 1,
+                          orientation: solar.orientation,
+                          tiltDegrees: solar.tiltDegrees,
+                          shadingPercent: 0,
+                        },
+                      ],
+                    })
+                  }
+                >
+                  <Plus size={14} />
+                  {t('solar.group.add')}
+                </button>
+              ) : null}
             </section>
 
             <section className="solar-config-section">
@@ -891,6 +1195,38 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
 
             <section className="solar-config-section">
               <h3>{t('solar.config.grid')}</h3>
+              <div className="field-grid">
+                <Field label={t('solar.config.field.dcIsolatorCurrentA')}>
+                  <NumberInput
+                    value={solar.dcIsolatorCurrentA}
+                    min={0}
+                    max={200}
+                    step={1}
+                    suffix="A"
+                    onChange={(value) => onUpdateSolar({ dcIsolatorCurrentA: value })}
+                  />
+                </Field>
+                <Field label={t('solar.config.field.dcSpdImaxKa')}>
+                  <NumberInput
+                    value={solar.dcSpdImaxKa}
+                    min={0}
+                    max={200}
+                    step={1}
+                    suffix="kA"
+                    onChange={(value) => onUpdateSolar({ dcSpdImaxKa: value })}
+                  />
+                </Field>
+                <Field label={t('solar.config.field.acBreakerRatingA')}>
+                  <NumberInput
+                    value={solar.acBreakerRatingA}
+                    min={0}
+                    max={200}
+                    step={1}
+                    suffix="A"
+                    onChange={(value) => onUpdateSolar({ acBreakerRatingA: value })}
+                  />
+                </Field>
+              </div>
               <Field label={t('solar.config.field.mode')}>
                 <select
                   className="input"
@@ -903,30 +1239,70 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                   <option value="no-surplus">{t('solar.mode.noSurplus')}</option>
                 </select>
               </Field>
+            </section>
+
+            <section className="solar-config-section">
+              <h3>{t('solar.config.battery')}</h3>
               <div className="solar-checkboxes">
                 <label className="solar-checkbox-row">
                   <input
                     type="checkbox"
                     className="checkbox"
-                    checked={solar.dcProtections}
+                    checked={solar.batteryEnabled}
                     onChange={(event) =>
-                      onUpdateSolar({ dcProtections: event.target.checked })
+                      onUpdateSolar({ batteryEnabled: event.target.checked })
                     }
                   />
-                  <span>{t('solar.config.field.dcProtections')}</span>
-                </label>
-                <label className="solar-checkbox-row">
-                  <input
-                    type="checkbox"
-                    className="checkbox"
-                    checked={solar.acProtections}
-                    onChange={(event) =>
-                      onUpdateSolar({ acProtections: event.target.checked })
-                    }
-                  />
-                  <span>{t('solar.config.field.acProtections')}</span>
+                  <span>{t('solar.config.field.batteryEnabled')}</span>
                 </label>
               </div>
+              {solar.batteryEnabled ? (
+                <div className="field-grid">
+                  <Field label={t('solar.config.field.batteryCapacityKwh')}>
+                    <NumberInput
+                      value={solar.batteryCapacityKwh}
+                      min={0}
+                      max={200}
+                      step={0.5}
+                      suffix="kWh"
+                      onChange={(value) => onUpdateSolar({ batteryCapacityKwh: value })}
+                    />
+                  </Field>
+                  <Field label={t('solar.config.field.batteryEfficiencyPercent')}>
+                    <NumberInput
+                      value={solar.batteryEfficiencyPercent}
+                      min={10}
+                      max={100}
+                      step={1}
+                      suffix="%"
+                      onChange={(value) =>
+                        onUpdateSolar({ batteryEfficiencyPercent: value })
+                      }
+                    />
+                  </Field>
+                  <Field label={t('solar.config.field.batteryCycles')}>
+                    <NumberInput
+                      value={solar.batteryCycles}
+                      min={100}
+                      max={20_000}
+                      step={100}
+                      onChange={(value) =>
+                        onUpdateSolar({ batteryCycles: Math.round(value) })
+                      }
+                    />
+                  </Field>
+                  <Field label={t('solar.config.field.batteryInvestmentEur')}>
+                    <NumberInput
+                      value={solar.batteryInvestmentEur}
+                      min={0}
+                      max={1_000_000}
+                      step={100}
+                      suffix="€"
+                      onChange={(value) => onUpdateSolar({ batteryInvestmentEur: value })}
+                    />
+                  </Field>
+                </div>
+              ) : null}
             </section>
 
             <button

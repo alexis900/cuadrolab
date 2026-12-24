@@ -5,6 +5,7 @@ import type {
   SelfConsumptionMode,
   SolarConfig,
   SolarOrientationId,
+  SolarStringGroup,
   SolarZoneId,
 } from './types';
 
@@ -14,7 +15,8 @@ import type {
  * Scope: guidance for grid-connected low-voltage PV self-consumption in Spain.
  * References: REBT ITC-BT-40 (generating installations), RD 244/2019
  * (self-consumption) and UNE-EN 62548 / inverter datasheets for string design.
- * Production and savings are estimates from a simplified average-day profile.
+ * Production, battery and savings are estimates from a simplified average-day
+ * profile; they do not replace an hourly yield study.
  */
 
 export const SOLAR_ZONE_YIELD: Record<SolarZoneId, number> = {
@@ -25,6 +27,20 @@ export const SOLAR_ZONE_YIELD: Record<SolarZoneId, number> = {
   bilbao: 1250,
   corunna: 1200,
 };
+
+/** Orientative fixed optimal tilt per zone (degrees), based on latitude. */
+export const SOLAR_OPTIMAL_TILT: Record<SolarZoneId, number> = {
+  madrid: 30,
+  seville: 27,
+  valencia: 30,
+  granada: 28,
+  bilbao: 33,
+  corunna: 33,
+};
+
+export function optimalTiltForZone(zone: SolarZoneId): number {
+  return SOLAR_OPTIMAL_TILT[zone];
+}
 
 export const SOLAR_ORIENTATION_FACTOR: Record<SolarOrientationId, number> = {
   south: 1,
@@ -79,6 +95,7 @@ export const SOLAR_FUSE_MIN_FACTOR = 1.25;
 export const SOLAR_FUSE_MAX_FACTOR = 2.4;
 /** Three or more parallel strings require a per-string overcurrent device. */
 export const SOLAR_FUSE_MIN_STRINGS = 3;
+export const SOLAR_MAX_EXTRA_GROUPS = 4;
 
 export function createDefaultSolarConfig(enabled = false): SolarConfig {
   return {
@@ -106,13 +123,21 @@ export function createDefaultSolarConfig(enabled = false): SolarConfig {
     electricityPrice: 0.15,
     surplusPrice: 0.06,
     investmentEur: 5000,
-    dcProtections: true,
-    acProtections: true,
+    dcIsolatorCurrentA: 32,
+    dcSpdImaxKa: 40,
+    acBreakerRatingA: 20,
     dcCableSection: 6,
     dcCableLengthM: 20,
     dcFuseRatingA: 15,
     acCableSection: 4,
     acCableLengthM: 15,
+    shadingPercent: 0,
+    extraGroups: [],
+    batteryEnabled: false,
+    batteryCapacityKwh: 10,
+    batteryEfficiencyPercent: 90,
+    batteryCycles: 6000,
+    batteryInvestmentEur: 4000,
   };
 }
 
@@ -133,6 +158,21 @@ export interface SolarHourlyPoint {
   selfKwh: number;
   surplusKwh: number;
   deficitKwh: number;
+  batteryKwh?: number;
+}
+
+export interface SolarGroupAnalysis {
+  index: number;
+  modulesPerString: number;
+  strings: number;
+  orientation: SolarOrientationId;
+  tiltDegrees: number;
+  shadingPercent: number;
+  totalModules: number;
+  installedKwp: number;
+  stringVocCold: number;
+  stringVmp: number;
+  annualProductionKwh: number;
 }
 
 export interface SolarAnalysis {
@@ -145,6 +185,7 @@ export interface SolarAnalysis {
   zoneYield: number;
   orientationFactor: number;
   tiltFactor: number;
+  shadingFactor: number;
   performanceFactor: number;
   annualProductionKwh: number;
   dailyProductionKwh: number;
@@ -158,6 +199,13 @@ export interface SolarAnalysis {
   selfConsumptionPercent: number;
   annualSavingsEur: number;
   paybackYears: number | null;
+  savingsWithoutBatteryEur: number;
+  paybackWithoutBatteryYears: number | null;
+  batterySavingsEur: number;
+  batteryPaybackYears: number | null;
+  batteryDischargedKwh: number;
+  batteryCyclesPerYear: number;
+  batteryLifetimeYears: number | null;
   dcDesignCurrent: number;
   dcAmpacity: number;
   dcVoltageDropPercent: number;
@@ -171,6 +219,7 @@ export interface SolarAnalysis {
   acVoltageDropPercent: number;
   acVoltageDropLimitPercent: number;
   acCableOk: boolean;
+  groups: SolarGroupAnalysis[];
   hourly: SolarHourlyPoint[];
   checks: SolarCheck[];
   counts: { pass: number; warn: number; fail: number; total: number };
@@ -207,26 +256,81 @@ function round(value: number, decimals = 2): number {
   return Math.round(value * factor) / factor;
 }
 
-/** Evaluates string design, protections and the estimated energy balance. */
+/** All string groups: the primary group plus any extra MPPT/string groups. */
+export function solarGroups(config: SolarConfig): SolarStringGroup[] {
+  return [
+    {
+      modulesPerString: config.modulesPerString,
+      strings: config.strings,
+      orientation: config.orientation,
+      tiltDegrees: config.tiltDegrees,
+      shadingPercent: config.shadingPercent,
+    },
+    ...config.extraGroups.slice(0, SOLAR_MAX_EXTRA_GROUPS),
+  ];
+}
+
+/** Evaluates string design, protections, the energy balance and battery storage. */
 export function analyzeSolar(config: SolarConfig): SolarAnalysis {
-  const totalModules = config.modulesPerString * config.strings;
-  const installedKwp = (totalModules * config.moduleWatts) / 1000;
+  const zoneYield = SOLAR_ZONE_YIELD[config.zone];
+  const performanceFactor = Math.max(0, 1 - config.systemLossPercent / 100);
+  const coldFactor = 1 + (config.tempCoeffVocPercent / 100) * (config.minCellTempC - 25);
+
+  const groupInputs = solarGroups(config);
+  const groups: SolarGroupAnalysis[] = groupInputs.map((group, index) => {
+    const totalModules = Math.max(0, group.modulesPerString) * Math.max(0, group.strings);
+    const installedKwp = (totalModules * config.moduleWatts) / 1000;
+    const shadingFactor = Math.max(0, 1 - Math.max(0, group.shadingPercent) / 100);
+    const annualProductionKwh =
+      installedKwp *
+      zoneYield *
+      SOLAR_ORIENTATION_FACTOR[group.orientation] *
+      tiltFactorFor(group.tiltDegrees) *
+      shadingFactor *
+      performanceFactor;
+    return {
+      index,
+      modulesPerString: group.modulesPerString,
+      strings: group.strings,
+      orientation: group.orientation,
+      tiltDegrees: group.tiltDegrees,
+      shadingPercent: group.shadingPercent,
+      totalModules,
+      installedKwp,
+      stringVocCold: group.modulesPerString * config.moduleVoc * coldFactor,
+      stringVmp: group.modulesPerString * config.moduleVmp,
+      annualProductionKwh,
+    };
+  });
+
+  const primary = groups[0]!;
+  const totalModules = groups.reduce((sum, group) => sum + group.totalModules, 0);
+  const installedKwp = groups.reduce((sum, group) => sum + group.installedKwp, 0);
   const dcAcRatio = config.inverterAcKw > 0 ? installedKwp / config.inverterAcKw : 0;
 
   const stringVocStc = config.modulesPerString * config.moduleVoc;
-  const coldFactor = 1 + (config.tempCoeffVocPercent / 100) * (config.minCellTempC - 25);
-  const stringVocCold = stringVocStc * coldFactor;
-  const stringVmp = config.modulesPerString * config.moduleVmp;
+  const stringVocCold = primary.stringVocCold;
+  const stringVmp = primary.stringVmp;
+
+  const annualProductionKwh = groups.reduce((sum, group) => sum + group.annualProductionKwh, 0);
+  const dailyProductionKwh = annualProductionKwh / 365;
+  const annualConsumptionKwh = config.dailyConsumptionKwh * 365;
+
+  const maxGroupStrings = Math.max(1, ...groups.map((group) => group.strings));
+  const minStringVmp = Math.min(
+    ...groups.filter((group) => group.stringVmp > 0).map((group) => group.stringVmp),
+    stringVmp || 1,
+  );
 
   // DC string cable: design current 1.25 × Isc, operating drop with Imp at Vmp.
   const dcDesignCurrent = SOLAR_FUSE_MIN_FACTOR * config.moduleIsc;
   const dcAmpacity = PV_DC_AMPACITY[config.dcCableSection] ?? 0;
   const dcDropVolts =
-    stringVmp > 0
+    minStringVmp > 0
       ? (2 * config.dcCableLengthM * config.moduleImp) /
         (COPPER_GAMMA * config.dcCableSection)
       : 0;
-  const dcVoltageDropPercent = stringVmp > 0 ? (dcDropVolts / stringVmp) * 100 : 0;
+  const dcVoltageDropPercent = minStringVmp > 0 ? (dcDropVolts / minStringVmp) * 100 : 0;
   const dcCableOk =
     dcAmpacity + 0.01 >= dcDesignCurrent &&
     dcVoltageDropPercent <= SOLAR_DC_DROP_LIMIT_PERCENT + 0.01;
@@ -245,25 +349,66 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
     acAmpacity + 0.01 >= acDesignCurrent &&
     acVoltageDropPercent <= SOLAR_AC_DROP_LIMIT_PERCENT + 0.01;
 
-  const zoneYield = SOLAR_ZONE_YIELD[config.zone];
-  const orientationFactor = SOLAR_ORIENTATION_FACTOR[config.orientation];
-  const tiltFactor = tiltFactorFor(config.tiltDegrees);
-  const performanceFactor = Math.max(0, 1 - config.systemLossPercent / 100);
-
-  const annualProductionKwh =
-    installedKwp * zoneYield * orientationFactor * tiltFactor * performanceFactor;
-  const dailyProductionKwh = annualProductionKwh / 365;
-  const annualConsumptionKwh = config.dailyConsumptionKwh * 365;
-
   let selfDaily = 0;
   let surplusDaily = 0;
   let deficitDaily = 0;
+  let batteryDaily = 0;
+  const useBattery =
+    config.batteryEnabled &&
+    config.batteryCapacityKwh > 0 &&
+    config.batteryEfficiencyPercent > 0;
+  const batteryEta = Math.sqrt(
+    Math.min(1, Math.max(0.1, (config.batteryEfficiencyPercent || 0) / 100)),
+  );
+  const batteryCapacity = Math.max(0, config.batteryCapacityKwh);
+  const batteryMaxPower = Math.max(0, config.inverterAcKw);
+  let socKwh = 0;
+
   const hourly: SolarHourlyPoint[] = SOLAR_WEIGHTS.map((solarWeight, hour) => {
     const productionKwh = dailyProductionKwh * solarWeight;
     const consumptionKwh = config.dailyConsumptionKwh * (LOAD_WEIGHTS[hour] ?? 0);
-    const selfKwh = Math.min(productionKwh, consumptionKwh);
-    const surplusKwh = Math.max(0, productionKwh - consumptionKwh);
-    const deficitKwh = Math.max(0, consumptionKwh - productionKwh);
+    const directSelfKwh = Math.min(productionKwh, consumptionKwh);
+    const rawSurplusKwh = Math.max(0, productionKwh - consumptionKwh);
+    const rawDeficitKwh = Math.max(0, consumptionKwh - productionKwh);
+
+    if (!useBattery) {
+      selfDaily += directSelfKwh;
+      surplusDaily += rawSurplusKwh;
+      deficitDaily += rawDeficitKwh;
+      return {
+        hour,
+        productionKwh,
+        consumptionKwh,
+        selfKwh: directSelfKwh,
+        surplusKwh: rawSurplusKwh,
+        deficitKwh: rawDeficitKwh,
+      };
+    }
+
+    let surplusKwh = rawSurplusKwh;
+    let deficitKwh = rawDeficitKwh;
+    let batteryKwh = 0;
+
+    if (rawSurplusKwh > 0 && socKwh < batteryCapacity) {
+      const chargeInput = Math.min(
+        rawSurplusKwh,
+        (batteryCapacity - socKwh) / batteryEta,
+        batteryMaxPower,
+      );
+      socKwh = Math.min(batteryCapacity, socKwh + chargeInput * batteryEta);
+      surplusKwh = rawSurplusKwh - chargeInput;
+    }
+
+    if (rawDeficitKwh > 0 && socKwh > 0) {
+      const storedUsed = Math.min(socKwh, rawDeficitKwh / batteryEta, batteryMaxPower);
+      const delivered = storedUsed * batteryEta;
+      socKwh = Math.max(0, socKwh - storedUsed);
+      deficitKwh = rawDeficitKwh - delivered;
+      batteryKwh = delivered;
+      batteryDaily += delivered;
+    }
+
+    const selfKwh = directSelfKwh + batteryKwh;
     selfDaily += selfKwh;
     surplusDaily += surplusKwh;
     deficitDaily += deficitKwh;
@@ -274,6 +419,7 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
       selfKwh,
       surplusKwh,
       deficitKwh,
+      batteryKwh,
     };
   });
 
@@ -282,6 +428,21 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
   const gridImportKwh = deficitDaily * 365;
   const compensatedSurplusKwh = config.mode === 'surplus' ? surplusKwh : 0;
   const curtailedKwh = config.mode === 'no-surplus' ? surplusKwh : 0;
+
+  // Savings without battery are computed from the direct balance of each hour.
+  let directSelfDaily = 0;
+  let directSurplusDaily = 0;
+  for (let hour = 0; hour < 24; hour += 1) {
+    const productionKwh = dailyProductionKwh * (SOLAR_WEIGHTS[hour] ?? 0);
+    const consumptionKwh = config.dailyConsumptionKwh * (LOAD_WEIGHTS[hour] ?? 0);
+    directSelfDaily += Math.min(productionKwh, consumptionKwh);
+    directSurplusDaily += Math.max(0, productionKwh - consumptionKwh);
+  }
+  const directSelfKwh = directSelfDaily * 365;
+  const directSurplusKwh = directSurplusDaily * 365;
+  const savingsWithoutBatteryEur =
+    directSelfKwh * config.electricityPrice +
+    (config.mode === 'surplus' ? directSurplusKwh * config.surplusPrice : 0);
 
   const selfSufficiencyPercent =
     annualConsumptionKwh > 0 ? (selfConsumedKwh / annualConsumptionKwh) * 100 : 0;
@@ -293,6 +454,24 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
   const paybackYears =
     config.investmentEur > 0 && annualSavingsEur > 0
       ? config.investmentEur / annualSavingsEur
+      : null;
+  const paybackWithoutBatteryYears =
+    config.investmentEur > 0 && savingsWithoutBatteryEur > 0
+      ? config.investmentEur / savingsWithoutBatteryEur
+      : null;
+  const batteryDischargedKwh = batteryDaily * 365;
+  const batterySavingsEur = useBattery
+    ? annualSavingsEur - savingsWithoutBatteryEur
+    : 0;
+  const batteryPaybackYears =
+    useBattery && config.batteryInvestmentEur > 0 && batterySavingsEur > 0
+      ? config.batteryInvestmentEur / batterySavingsEur
+      : null;
+  const batteryCyclesPerYear =
+    useBattery && batteryCapacity > 0 ? batteryDischargedKwh / batteryCapacity : 0;
+  const batteryLifetimeYears =
+    useBattery && batteryCyclesPerYear > 0 && config.batteryCycles > 0
+      ? config.batteryCycles / batteryCyclesPerYear
       : null;
 
   const checks: SolarCheck[] = [];
@@ -311,25 +490,40 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
       params,
     });
 
-  // 1. Open-circuit voltage at the minimum cell temperature.
+  // 1. Open-circuit voltage at the minimum cell temperature (worst group).
+  const worstVocGroup = groups.reduce((worst, group) =>
+    group.stringVocCold > worst.stringVocCold ? group : worst,
+  );
   add(
     'solar.vocCold',
-    stringVocCold <= config.maxDcVoltage + 0.01 ? 'pass' : 'fail',
+    worstVocGroup.stringVocCold <= config.maxDcVoltage + 0.01 ? 'pass' : 'fail',
     'UNE-EN 62548 / ITC-BT-40',
     {
-      value: round(stringVocCold, 1),
+      value: round(worstVocGroup.stringVocCold, 1),
       max: config.maxDcVoltage,
-      modules: config.modulesPerString,
+      modules: worstVocGroup.modulesPerString,
       temp: config.minCellTempC,
     },
   );
 
-  // 2. MPP voltage window at STC.
+  // 2. MPP voltage window at STC (all groups).
+  const mppValues = groups.map((group) => group.stringVmp);
+  const mppOutOfRange = mppValues.some(
+    (value) => value < config.mppMin - 0.01 || value > config.mppMax + 0.01,
+  );
+  const worstMpp = mppOutOfRange
+    ? mppValues.reduce((worst, value) =>
+        Math.min(value - config.mppMin, config.mppMax - value) <
+        Math.min(worst - config.mppMin, config.mppMax - worst)
+          ? value
+          : worst,
+      )
+    : mppValues[0];
   add(
     'solar.mppVoltage',
-    stringVmp >= config.mppMin - 0.01 && stringVmp <= config.mppMax + 0.01 ? 'pass' : 'fail',
+    mppOutOfRange ? 'fail' : 'pass',
     'UNE-EN 62548',
-    { value: round(stringVmp, 1), min: config.mppMin, max: config.mppMax },
+    { value: round(worstMpp ?? 0, 1), min: config.mppMin, max: config.mppMax },
   );
 
   // 3. String current against the inverter input.
@@ -360,60 +554,25 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
   );
 
   // 5. Per-string DC fuse (or equivalent overcurrent protection).
+  const fuseParams = {
+    fuse: config.dcFuseRatingA,
+    min: round(dcFuseMinA, 1),
+    max: round(dcFuseMaxA, 1),
+    strings: maxGroupStrings,
+    isc: round(config.moduleIsc, 2),
+  };
   if (config.dcFuseRatingA <= 0) {
-    if (config.strings >= SOLAR_FUSE_MIN_STRINGS) {
-      add(
-        'solar.dcFuse',
-        'fail',
-        'UNE-EN 62548 / ITC-BT-22',
-        {
-          fuse: 0,
-          min: round(dcFuseMinA, 1),
-          max: round(dcFuseMaxA, 1),
-          strings: config.strings,
-          isc: round(config.moduleIsc, 2),
-        },
-        'Missing',
-      );
+    if (maxGroupStrings >= SOLAR_FUSE_MIN_STRINGS) {
+      add('solar.dcFuse', 'fail', 'UNE-EN 62548 / ITC-BT-22', fuseParams, 'Missing');
     } else {
-      add(
-        'solar.dcFuse',
-        'pass',
-        'UNE-EN 62548 / ITC-BT-22',
-        {
-          fuse: 0,
-          min: round(dcFuseMinA, 1),
-          max: round(dcFuseMaxA, 1),
-          strings: config.strings,
-          isc: round(config.moduleIsc, 2),
-        },
-        'NotRequired',
-      );
+      add('solar.dcFuse', 'pass', 'UNE-EN 62548 / ITC-BT-22', fuseParams, 'NotRequired');
     }
   } else if (config.dcFuseRatingA + 0.01 < dcFuseMinA) {
-    add('solar.dcFuse', 'fail', 'UNE-EN 62548 / ITC-BT-22', {
-      fuse: config.dcFuseRatingA,
-      min: round(dcFuseMinA, 1),
-      max: round(dcFuseMaxA, 1),
-      strings: config.strings,
-      isc: round(config.moduleIsc, 2),
-    });
+    add('solar.dcFuse', 'fail', 'UNE-EN 62548 / ITC-BT-22', fuseParams);
   } else if (config.dcFuseRatingA - 0.01 > dcFuseMaxA) {
-    add('solar.dcFuse', 'warn', 'UNE-EN 62548 / ITC-BT-22', {
-      fuse: config.dcFuseRatingA,
-      min: round(dcFuseMinA, 1),
-      max: round(dcFuseMaxA, 1),
-      strings: config.strings,
-      isc: round(config.moduleIsc, 2),
-    });
+    add('solar.dcFuse', 'warn', 'UNE-EN 62548 / ITC-BT-22', fuseParams);
   } else {
-    add('solar.dcFuse', 'pass', 'UNE-EN 62548 / ITC-BT-22', {
-      fuse: config.dcFuseRatingA,
-      min: round(dcFuseMinA, 1),
-      max: round(dcFuseMaxA, 1),
-      strings: config.strings,
-      isc: round(config.moduleIsc, 2),
-    });
+    add('solar.dcFuse', 'pass', 'UNE-EN 62548 / ITC-BT-22', fuseParams);
   }
 
   // 6. AC inverter cable: ampacity and voltage drop.
@@ -446,16 +605,31 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
     },
   );
 
-  // 8-9. DC and AC protections / anti-islanding.
+  // 8. DC protections: isolator rated current and DC SPD discharge capacity.
+  const dcProtectionsOk =
+    config.dcIsolatorCurrentA + 0.01 >= dcDesignCurrent &&
+    config.dcSpdImaxKa + 0.01 >= 20;
   add(
     'solar.dcProtections',
-    config.dcProtections ? 'pass' : 'fail',
+    dcProtectionsOk ? 'pass' : 'fail',
     'ITC-BT-40 §3 / UNE-EN 62548',
+    {
+      isolator: config.dcIsolatorCurrentA,
+      spd: config.dcSpdImaxKa,
+      design: round(dcDesignCurrent, 1),
+    },
   );
+
+  // 9. AC protection breaker and anti-islanding.
+  const acProtectionsOk = config.acBreakerRatingA + 0.01 >= acDesignCurrent;
   add(
     'solar.acProtections',
-    config.acProtections ? 'pass' : 'fail',
+    acProtectionsOk ? 'pass' : 'fail',
     'ITC-BT-40 / RD 244/2019',
+    {
+      breaker: config.acBreakerRatingA,
+      design: round(acDesignCurrent, 1),
+    },
   );
 
   // 10. Self-consumption mode and surplus handling.
@@ -473,6 +647,27 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
       mode: '@solar.mode.noSurplus',
       surplus: 0,
     });
+  }
+
+  // 11. Battery storage sizing (only when enabled).
+  if (config.batteryEnabled) {
+    const batteryOk =
+      config.batteryCapacityKwh > 0 &&
+      config.batteryEfficiencyPercent >= 50 &&
+      config.batteryEfficiencyPercent <= 100 &&
+      config.batteryCycles > 0;
+    add(
+      'solar.battery',
+      batteryOk ? 'pass' : 'fail',
+      'UNE-EN 62619 / Buenas prácticas',
+      {
+        capacity: config.batteryCapacityKwh,
+        efficiency: config.batteryEfficiencyPercent,
+        cycles: config.batteryCycles,
+        discharged: round(batteryDischargedKwh, 0),
+        cyclesYear: round(batteryCyclesPerYear, 1),
+      },
+    );
   }
 
   const counts = checks.reduce(
@@ -494,8 +689,9 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
     stringVocCold,
     stringVmp,
     zoneYield,
-    orientationFactor,
-    tiltFactor,
+    orientationFactor: SOLAR_ORIENTATION_FACTOR[primary.orientation],
+    tiltFactor: tiltFactorFor(primary.tiltDegrees),
+    shadingFactor: Math.max(0, 1 - config.shadingPercent / 100),
     performanceFactor,
     annualProductionKwh,
     dailyProductionKwh,
@@ -509,6 +705,13 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
     selfConsumptionPercent,
     annualSavingsEur,
     paybackYears,
+    savingsWithoutBatteryEur,
+    paybackWithoutBatteryYears,
+    batterySavingsEur,
+    batteryPaybackYears,
+    batteryDischargedKwh,
+    batteryCyclesPerYear,
+    batteryLifetimeYears,
     dcDesignCurrent,
     dcAmpacity,
     dcVoltageDropPercent,
@@ -522,6 +725,7 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
     acVoltageDropPercent,
     acVoltageDropLimitPercent: SOLAR_AC_DROP_LIMIT_PERCENT,
     acCableOk,
+    groups,
     hourly,
     checks,
     counts,

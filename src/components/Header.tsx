@@ -13,6 +13,7 @@ import {
   FuseBox,
   Grid,
   Help,
+  Layers,
   Moon,
   Sun,
   Trash,
@@ -34,6 +35,10 @@ interface HeaderProps {
   onDuplicateProject: () => void;
   onDeleteProject: (projectId: string) => void;
   onImportText: (text: string) => void;
+  onExportBackup: () => void;
+  onImportBackupText: (text: string) => void;
+  presentation: boolean;
+  onTogglePresentation: () => void;
   onOpenHelp: () => void;
   onOpenCompliance: () => void;
 }
@@ -49,6 +54,10 @@ export function Header({
   onDuplicateProject,
   onDeleteProject,
   onImportText,
+  onExportBackup,
+  onImportBackupText,
+  presentation,
+  onTogglePresentation,
   onOpenHelp,
   onOpenCompliance,
 }: HeaderProps) {
@@ -57,6 +66,7 @@ export function Header({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const backupInputRef = useRef<HTMLInputElement>(null);
 
   const currentName = projectDisplayName(project, locale, t);
 
@@ -191,6 +201,30 @@ export function Header({
             <button
               type="button"
               role="menuitem"
+              className="menu-action"
+              onClick={() => {
+                setMenuOpen(false);
+                onExportBackup();
+              }}
+            >
+              <Download size={17} />
+              {t('projects.exportBackup')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-action"
+              onClick={() => {
+                setMenuOpen(false);
+                backupInputRef.current?.click();
+              }}
+            >
+              <Layers size={17} />
+              {t('projects.importBackup')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
               className="menu-action menu-action-danger"
               disabled={projects.length <= 1}
               title={projects.length <= 1 ? t('projects.lastProject') : undefined}
@@ -212,6 +246,7 @@ export function Header({
           accept="application/json,.json"
           className="visually-hidden"
           tabIndex={-1}
+          aria-label={t('projects.import')}
           onChange={async (event) => {
             const file = event.target.files?.[0];
             event.target.value = '';
@@ -220,6 +255,24 @@ export function Header({
               onImportText(await file.text());
             } catch {
               onImportText('');
+            }
+          }}
+        />
+        <input
+          ref={backupInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="visually-hidden"
+          tabIndex={-1}
+          aria-label={t('projects.importBackup')}
+          onChange={async (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            try {
+              onImportBackupText(await file.text());
+            } catch {
+              onImportBackupText('');
             }
           }}
         />
@@ -252,6 +305,18 @@ export function Header({
           ))}
         </div>
 
+        <button
+          type="button"
+          className={`header-icon-btn${presentation ? ' active' : ''}`}
+          onClick={onTogglePresentation}
+          aria-pressed={presentation}
+          aria-label={
+            presentation ? t('header.presentationOn') : t('header.presentationOff')
+          }
+          title={presentation ? t('header.presentationOn') : t('header.presentationOff')}
+        >
+          <Layers size={19} />
+        </button>
         <button
           type="button"
           className="header-icon-btn"

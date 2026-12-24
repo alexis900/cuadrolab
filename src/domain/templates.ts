@@ -90,13 +90,7 @@ function makeIga(
   };
 }
 
-function makeRcd(
-  rail: number,
-  slot: number,
-  label: string,
-  rating: 25 | 40 | 63 = 40,
-  poles: 2 | 4 = 2,
-): RcdDevice {
+function makeRcdBase(rail: number, slot: number, label: string, rating: 25 | 40 | 63 = 40, poles: 2 | 4 = 2): RcdDevice {
   return {
     id: createId('rcd'),
     type: 'rcd',
@@ -107,7 +101,19 @@ function makeRcd(
     sensitivity: 30,
     rcdType: 'A',
     poles,
+    selective: false,
+    dcLeakage6mA: false,
   };
+}
+
+function makeRcd(
+  rail: number,
+  slot: number,
+  label: string,
+  rating: 25 | 40 | 63 = 40,
+  poles: 2 | 4 = 2,
+): RcdDevice {
+  return makeRcdBase(rail, slot, label, rating, poles);
 }
 
 function makeSpd(rail: number, slot: number): SpdDevice {
@@ -122,6 +128,7 @@ function makeSpd(rail: number, slot: number): SpdDevice {
     in: 20,
     imax: 40,
     up: 1.5,
+    spdType: 2,
   };
 }
 
@@ -161,6 +168,12 @@ function makeMcb(
     cosPhi: seed.cosPhi ?? DEFAULT_POWER_FACTOR,
     use: seed.use,
     rcdId,
+    installationMethod: 'B1',
+    insulation: 'PVC',
+    grouping: 1,
+    ambientTempC: 40,
+    phase: 'L1',
+    motorStartFactor: 1,
   };
 }
 
@@ -186,7 +199,7 @@ interface ProjectSeed {
 function buildProject(seed: ProjectSeed, now: Date): Project {
   const iso = now.toISOString();
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: createId('prj'),
     nameKey: seed.nameKey,
     createdAt: iso,
@@ -200,7 +213,16 @@ function buildProject(seed: ProjectSeed, now: Date): Project {
     ikRating: seed.ikRating,
     height: seed.height,
     room: seed.room,
+    locationProfile: 'standard',
     ...POWER_SETTINGS_DEFAULTS,
+    clientName: '',
+    clientAddress: '',
+    installerName: '',
+    installerLicense: '',
+    laborHours: 8,
+    laborRateEurPerHour: 30,
+    marginPercent: 15,
+    vatPercent: 21,
     devices: seed.devices,
     simulation: {
       loadFactor: 1,
@@ -211,6 +233,7 @@ function buildProject(seed: ProjectSeed, now: Date): Project {
       connected: {},
     },
     solar: createDefaultSolarConfig(false),
+    snapshots: [],
   };
 }
 

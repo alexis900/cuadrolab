@@ -1,21 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   EARTH_CONTACT_VOLTAGE_LIMIT,
   EARTHING_SCHEMES,
   RECOMMENDED_EARTH_RESISTANCE_OHM,
   estimateEarthResistance,
 } from '../domain/powerSystem';
-import { rowsForEnclosure } from '../domain/rebt';
+import { LOCATION_PROFILES, rowsForEnclosure } from '../domain/rebt';
 import type {
   EarthingScheme,
   EnclosureModules,
   IkRating,
   InstallationType,
   IpRating,
+  LocationProfile,
   LocationRoom,
   Project,
   ProjectSettingsPatch,
   Section,
+  SettingsSection,
   SupplyLine,
   SupplySystem,
 } from '../domain/types';
@@ -28,6 +30,46 @@ import { ENCLOSURE_OPTIONS, IK_OPTIONS, IP_OPTIONS } from '../domain/rebt';
 interface SettingsPanelProps {
   project: Project;
   onUpdateSettings: (patch: ProjectSettingsPatch) => void;
+  focusSection?: SettingsSection | null;
+  focusNonce?: number;
+}
+
+function TextSettingField({
+  label,
+  value,
+  maxLength,
+  onCommit,
+}: {
+  label: string;
+  value: string;
+  maxLength: number;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+  return (
+    <Field label={label}>
+      <input
+        className="input"
+        type="text"
+        maxLength={maxLength}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          const trimmed = draft.trim();
+          if (trimmed !== value) onCommit(trimmed);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+      />
+    </Field>
+  );
 }
 
 const INSTALLATIONS: InstallationType[] = ['dwelling', 'commercial', 'industrial'];
@@ -43,9 +85,15 @@ const ROOMS: LocationRoom[] = [
   'other',
 ];
 
-export function SettingsPanel({ project, onUpdateSettings }: SettingsPanelProps) {
+export function SettingsPanel({
+  project,
+  onUpdateSettings,
+  focusSection = null,
+  focusNonce = 0,
+}: SettingsPanelProps) {
   const { locale, t, formatNumber } = useI18n();
   const displayedName = projectDisplayName(project, locale, t);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const earthResistance = estimateEarthResistance(
     project.earthResistivityOhmM,
     project.earthRodLengthM,
@@ -56,6 +104,16 @@ export function SettingsPanel({ project, onUpdateSettings }: SettingsPanelProps)
   useEffect(() => {
     setNameDraft(displayedName);
   }, [project.id, displayedName]);
+
+  useEffect(() => {
+    if (!focusSection) return;
+    const section = bodyRef.current?.querySelector<HTMLElement>(
+      `[data-settings-section="${focusSection}"]`,
+    );
+    if (!section) return;
+    section.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    section.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+  }, [focusSection, focusNonce]);
 
   const isDwelling = project.installation === 'dwelling';
 
@@ -69,13 +127,13 @@ export function SettingsPanel({ project, onUpdateSettings }: SettingsPanelProps)
   };
 
   return (
-    <div className="inspector-body">
+    <div className="inspector-body" ref={bodyRef}>
       <div className="inspector-intro">
         <h2>{t('inspector.noSelectionTitle')}</h2>
         <p>{t('inspector.noSelectionText')}</p>
       </div>
 
-      <section className="form-section">
+      <section className="form-section" data-settings-section="project">
         <h3 className="form-section-title">{t('settings.project')}</h3>
         <Field label={t('settings.name')}>
           <input
@@ -155,7 +213,7 @@ export function SettingsPanel({ project, onUpdateSettings }: SettingsPanelProps)
         </div>
       </section>
 
-      <section className="form-section">
+      <section className="form-section" data-settings-section="enclosure">
         <h3 className="form-section-title">{t('settings.enclosureSection')}</h3>
         <Field label={t('settings.enclosure')}>
           <select
@@ -213,8 +271,25 @@ export function SettingsPanel({ project, onUpdateSettings }: SettingsPanelProps)
         </div>
       </section>
 
-      <section className="form-section">
+      <section className="form-section" data-settings-section="location">
         <h3 className="form-section-title">{t('settings.locationSection')}</h3>
+        <Field label={t('settings.locationProfile')} hint={t('settings.locationProfileHint')}>
+          <select
+            className="input"
+            value={project.locationProfile}
+            onChange={(event) =>
+              onUpdateSettings({
+                locationProfile: event.target.value as LocationProfile,
+              })
+            }
+          >
+            {LOCATION_PROFILES.map((profile) => (
+              <option key={profile} value={profile}>
+                {t(`profiles.${profile}`)}
+              </option>
+            ))}
+          </select>
+        </Field>
         <div className="field-grid">
           <Field
             label={t('settings.height')}
@@ -250,7 +325,7 @@ export function SettingsPanel({ project, onUpdateSettings }: SettingsPanelProps)
         </div>
       </section>
 
-      <section className="form-section">
+      <section className="form-section" data-settings-section="protection">
         <h3 className="form-section-title">{t('settings.protectionSection')}</h3>
         <div className="field-grid">
           <Field
@@ -357,6 +432,84 @@ export function SettingsPanel({ project, onUpdateSettings }: SettingsPanelProps)
             voltage: EARTH_CONTACT_VOLTAGE_LIMIT,
           })}
         </p>
+      </section>
+
+      <section className="form-section" data-settings-section="document">
+        <h3 className="form-section-title">{t('settings.documentSection')}</h3>
+        <div className="field-grid">
+          <TextSettingField
+            label={t('settings.clientName')}
+            value={project.clientName}
+            maxLength={80}
+            onCommit={(value) => onUpdateSettings({ clientName: value })}
+          />
+          <TextSettingField
+            label={t('settings.installerName')}
+            value={project.installerName}
+            maxLength={80}
+            onCommit={(value) => onUpdateSettings({ installerName: value })}
+          />
+          <TextSettingField
+            label={t('settings.clientAddress')}
+            value={project.clientAddress}
+            maxLength={120}
+            onCommit={(value) => onUpdateSettings({ clientAddress: value })}
+          />
+          <TextSettingField
+            label={t('settings.installerLicense')}
+            value={project.installerLicense}
+            maxLength={60}
+            onCommit={(value) => onUpdateSettings({ installerLicense: value })}
+          />
+        </div>
+        <p className="section-hint">{t('settings.documentHint')}</p>
+      </section>
+
+      <section className="form-section" data-settings-section="budget">
+        <h3 className="form-section-title">{t('settings.budgetSection')}</h3>
+        <div className="field-grid">
+          <Field label={t('settings.laborHours')}>
+            <NumberInput
+              value={project.laborHours}
+              min={0}
+              max={1000}
+              step={1}
+              suffix="h"
+              onChange={(value) => onUpdateSettings({ laborHours: value })}
+            />
+          </Field>
+          <Field label={t('settings.laborRate')}>
+            <NumberInput
+              value={project.laborRateEurPerHour}
+              min={0}
+              max={500}
+              step={1}
+              suffix="€/h"
+              onChange={(value) => onUpdateSettings({ laborRateEurPerHour: value })}
+            />
+          </Field>
+          <Field label={t('settings.marginPercent')}>
+            <NumberInput
+              value={project.marginPercent}
+              min={0}
+              max={100}
+              step={1}
+              suffix="%"
+              onChange={(value) => onUpdateSettings({ marginPercent: value })}
+            />
+          </Field>
+          <Field label={t('settings.vatPercent')}>
+            <NumberInput
+              value={project.vatPercent}
+              min={0}
+              max={100}
+              step={1}
+              suffix="%"
+              onChange={(value) => onUpdateSettings({ vatPercent: value })}
+            />
+          </Field>
+        </div>
+        <p className="section-hint">{t('settings.budgetHint')}</p>
       </section>
 
       <div className="inline-note">

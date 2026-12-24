@@ -1,6 +1,13 @@
-import { deviceModules, getMcbs, getRcds } from './calc';
+import {
+  deviceModules,
+  getMcbs,
+  getRcds,
+  nextPhase,
+  recommendedSection,
+} from './calc';
 import { createId } from './ids';
 import { canFitEnclosure, findFirstFit, findNearestFreeSlot } from './layout';
+import { peSectionForPhase } from './powerSystem';
 import { rowsForEnclosure, standardCircuitForCode } from './rebt';
 import type {
   BreakerRating,
@@ -158,6 +165,8 @@ export function buildNewDevice(project: Project, type: DeviceType): Device {
         sensitivity: 30,
         rcdType: 'A',
         poles,
+        selective: false,
+        dcLeakage6mA: false,
       };
       return device;
     }
@@ -180,6 +189,12 @@ export function buildNewDevice(project: Project, type: DeviceType): Device {
         cosPhi: 1,
         use: data.use,
         rcdId: pickRcdForNewCircuit(project),
+        installationMethod: 'B1',
+        insulation: 'PVC',
+        grouping: 1,
+        ambientTempC: 40,
+        phase: nextPhase(project),
+        motorStartFactor: 1,
       };
       if (code.trim().toUpperCase().startsWith('C') && data.nameKey === 'circuits.extra') {
         // Custom codes keep the generic translated name.
@@ -198,6 +213,7 @@ export function buildNewDevice(project: Project, type: DeviceType): Device {
         in: 20,
         imax: 40,
         up: 1.5,
+        spdType: 2,
       };
       return device;
     }
@@ -401,6 +417,42 @@ export function setCircuitRcd(
     project: touch(project, {
       devices: project.devices.map((device) =>
         device.id === mcbId && device.type === 'mcb' ? { ...device, rcdId } : device,
+      ),
+    }),
+  };
+}
+
+/**
+ * Replaces a circuit's cable section with the smallest standard section that
+ * satisfies In ≤ Iz and the voltage-drop limit, and propagates the required
+ * main protective conductor section when needed.
+ */
+export function applyRecommendedSection(
+  project: Project,
+  mcbId: string,
+): OperationResult {
+  const mcb = project.devices.find(
+    (device): device is McbDevice => device.id === mcbId && device.type === 'mcb',
+  );
+  if (!mcb) return { ok: false, error: 'notFound' };
+  const recommended = recommendedSection(mcb);
+  if (!recommended) return { ok: false, error: 'notFound' };
+  const requiredPe = peSectionForPhase(recommended.section);
+  const earthConductorSection =
+    project.earthConductorSection >= requiredPe
+      ? project.earthConductorSection
+      : requiredPe;
+  if (!recommended.changed && earthConductorSection === project.earthConductorSection) {
+    return { ok: true, project };
+  }
+  return {
+    ok: true,
+    project: touch(project, {
+      earthConductorSection,
+      devices: project.devices.map((device) =>
+        device.id === mcbId && device.type === 'mcb'
+          ? { ...device, section: recommended.section }
+          : device,
       ),
     }),
   };
