@@ -8,6 +8,11 @@ import {
   ENCLOSURE_OPTIONS,
 } from './rebt';
 import {
+  EARTHING_SCHEMES,
+  POWER_SETTINGS_DEFAULTS,
+} from './powerSystem';
+import {
+  SOLAR_CABLE_SECTIONS,
   SOLAR_MODES,
   SOLAR_ORIENTATIONS,
   SOLAR_ZONES,
@@ -203,6 +208,9 @@ function sanitizeDevice(raw: unknown, context: SanitizeContext): Device | null {
       const name = optionalString(raw.name, 60);
       const nameKey = cleanKey(raw.nameKey);
       const rcdId = raw.rcdId === null || raw.rcdId === undefined ? null : validId(raw.rcdId);
+      const breakingCapacity = isOneOf(raw.breakingCapacity, BREAKING)
+        ? raw.breakingCapacity
+        : 6;
       const device: McbDevice = {
         id,
         type: 'mcb',
@@ -213,6 +221,7 @@ function sanitizeDevice(raw: unknown, context: SanitizeContext): Device | null {
         ...(nameKey ? { nameKey } : {}),
         rating: raw.rating as BreakerRating,
         curve: raw.curve,
+        breakingCapacity,
         phaseSystem: raw.phaseSystem,
         section: raw.section,
         length,
@@ -364,6 +373,15 @@ function sanitizeSolarConfig(raw: unknown): SolarConfig {
       typeof raw.acProtections === 'boolean'
         ? raw.acProtections
         : defaults.acProtections,
+    dcCableSection: isOneOf(raw.dcCableSection, SOLAR_CABLE_SECTIONS)
+      ? raw.dcCableSection
+      : defaults.dcCableSection,
+    dcCableLengthM: numberOr(raw.dcCableLengthM, 0.5, 500, defaults.dcCableLengthM),
+    dcFuseRatingA: numberOr(raw.dcFuseRatingA, 0, 125, defaults.dcFuseRatingA),
+    acCableSection: isOneOf(raw.acCableSection, SOLAR_CABLE_SECTIONS)
+      ? raw.acCableSection
+      : defaults.acCableSection,
+    acCableLengthM: numberOr(raw.acCableLengthM, 0.5, 500, defaults.acCableLengthM),
   };
 }
 
@@ -428,6 +446,36 @@ function sanitizeProject(
     ikRating: raw.ikRating as IkRating,
     height,
     room: raw.room,
+    supplyShortCircuitKa: numberOr(
+      raw.supplyShortCircuitKa,
+      0.5,
+      50,
+      POWER_SETTINGS_DEFAULTS.supplyShortCircuitKa,
+    ),
+    earthingScheme: isOneOf(raw.earthingScheme, EARTHING_SCHEMES)
+      ? raw.earthingScheme
+      : POWER_SETTINGS_DEFAULTS.earthingScheme,
+    earthConductorSection: isOneOf(raw.earthConductorSection, SECTIONS)
+      ? raw.earthConductorSection
+      : POWER_SETTINGS_DEFAULTS.earthConductorSection,
+    earthResistivityOhmM: numberOr(
+      raw.earthResistivityOhmM,
+      5,
+      5000,
+      POWER_SETTINGS_DEFAULTS.earthResistivityOhmM,
+    ),
+    earthRodLengthM: numberOr(
+      raw.earthRodLengthM,
+      0.5,
+      10,
+      POWER_SETTINGS_DEFAULTS.earthRodLengthM,
+    ),
+    earthRodCount: integerOr(
+      raw.earthRodCount,
+      1,
+      20,
+      POWER_SETTINGS_DEFAULTS.earthRodCount,
+    ),
     devices,
     simulation: {
       loadFactor,

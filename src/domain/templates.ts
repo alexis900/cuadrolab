@@ -1,4 +1,5 @@
 import { createId } from './ids';
+import { POWER_SETTINGS_DEFAULTS } from './powerSystem';
 import { createDefaultSolarConfig } from './solar';
 import type {
   CircuitUse,
@@ -152,6 +153,7 @@ function makeMcb(
     nameKey: seed.nameKey,
     rating: seed.rating,
     curve: seed.curve ?? 'C',
+    breakingCapacity: 6,
     phaseSystem: seed.phaseSystem ?? 'mono',
     section: seed.section,
     length: seed.length,
@@ -198,6 +200,7 @@ function buildProject(seed: ProjectSeed, now: Date): Project {
     ikRating: seed.ikRating,
     height: seed.height,
     room: seed.room,
+    ...POWER_SETTINGS_DEFAULTS,
     devices: seed.devices,
     simulation: {
       loadFactor: 1,

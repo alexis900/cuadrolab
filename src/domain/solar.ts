@@ -1,5 +1,7 @@
+import { AMPACITY_B1_PVC, COPPER_GAMMA, nominalVoltage } from './rebt';
 import type {
   ParamValue,
+  Section,
   SelfConsumptionMode,
   SolarConfig,
   SolarOrientationId,
@@ -57,6 +59,27 @@ export const SOLAR_ORIENTATIONS: readonly SolarOrientationId[] = [
 
 export const SOLAR_MODES: readonly SelfConsumptionMode[] = ['surplus', 'no-surplus'];
 
+export const SOLAR_CABLE_SECTIONS: readonly Section[] = [1.5, 2.5, 4, 6, 10, 16, 25];
+/**
+ * Orientative ampacity for single-core PV cable (two loaded conductors, free
+ * air / ventilated duct). Used only as a guidance check.
+ */
+export const PV_DC_AMPACITY: Record<Section, number> = {
+  1.5: 24,
+  2.5: 32,
+  4: 42,
+  6: 54,
+  10: 74,
+  16: 98,
+  25: 130,
+};
+export const SOLAR_DC_DROP_LIMIT_PERCENT = 1.5;
+export const SOLAR_AC_DROP_LIMIT_PERCENT = 1.5;
+export const SOLAR_FUSE_MIN_FACTOR = 1.25;
+export const SOLAR_FUSE_MAX_FACTOR = 2.4;
+/** Three or more parallel strings require a per-string overcurrent device. */
+export const SOLAR_FUSE_MIN_STRINGS = 3;
+
 export function createDefaultSolarConfig(enabled = false): SolarConfig {
   return {
     enabled,
@@ -85,6 +108,11 @@ export function createDefaultSolarConfig(enabled = false): SolarConfig {
     investmentEur: 5000,
     dcProtections: true,
     acProtections: true,
+    dcCableSection: 6,
+    dcCableLengthM: 20,
+    dcFuseRatingA: 15,
+    acCableSection: 4,
+    acCableLengthM: 15,
   };
 }
 
@@ -94,6 +122,7 @@ export interface SolarCheck {
   id: string;
   status: SolarCheckStatus;
   standard: string;
+  variant?: string;
   params: Record<string, ParamValue>;
 }
 
@@ -129,6 +158,19 @@ export interface SolarAnalysis {
   selfConsumptionPercent: number;
   annualSavingsEur: number;
   paybackYears: number | null;
+  dcDesignCurrent: number;
+  dcAmpacity: number;
+  dcVoltageDropPercent: number;
+  dcVoltageDropLimitPercent: number;
+  dcCableOk: boolean;
+  dcFuseMinA: number;
+  dcFuseMaxA: number;
+  acCurrent: number;
+  acDesignCurrent: number;
+  acAmpacity: number;
+  acVoltageDropPercent: number;
+  acVoltageDropLimitPercent: number;
+  acCableOk: boolean;
   hourly: SolarHourlyPoint[];
   checks: SolarCheck[];
   counts: { pass: number; warn: number; fail: number; total: number };
@@ -175,6 +217,33 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
   const coldFactor = 1 + (config.tempCoeffVocPercent / 100) * (config.minCellTempC - 25);
   const stringVocCold = stringVocStc * coldFactor;
   const stringVmp = config.modulesPerString * config.moduleVmp;
+
+  // DC string cable: design current 1.25 × Isc, operating drop with Imp at Vmp.
+  const dcDesignCurrent = SOLAR_FUSE_MIN_FACTOR * config.moduleIsc;
+  const dcAmpacity = PV_DC_AMPACITY[config.dcCableSection] ?? 0;
+  const dcDropVolts =
+    stringVmp > 0
+      ? (2 * config.dcCableLengthM * config.moduleImp) /
+        (COPPER_GAMMA * config.dcCableSection)
+      : 0;
+  const dcVoltageDropPercent = stringVmp > 0 ? (dcDropVolts / stringVmp) * 100 : 0;
+  const dcCableOk =
+    dcAmpacity + 0.01 >= dcDesignCurrent &&
+    dcVoltageDropPercent <= SOLAR_DC_DROP_LIMIT_PERCENT + 0.01;
+  const dcFuseMinA = SOLAR_FUSE_MIN_FACTOR * config.moduleIsc;
+  const dcFuseMaxA = SOLAR_FUSE_MAX_FACTOR * config.moduleIsc;
+
+  // AC inverter cable: single-phase 230 V output, 1.25 service factor.
+  const acVoltage = nominalVoltage('mono');
+  const acCurrent = (config.inverterAcKw * 1000) / acVoltage;
+  const acDesignCurrent = SOLAR_FUSE_MIN_FACTOR * acCurrent;
+  const acAmpacity = AMPACITY_B1_PVC.two[config.acCableSection] ?? 0;
+  const acDropVolts =
+    (2 * config.acCableLengthM * acCurrent) / (COPPER_GAMMA * config.acCableSection);
+  const acVoltageDropPercent = (acDropVolts / acVoltage) * 100;
+  const acCableOk =
+    acAmpacity + 0.01 >= acDesignCurrent &&
+    acVoltageDropPercent <= SOLAR_AC_DROP_LIMIT_PERCENT + 0.01;
 
   const zoneYield = SOLAR_ZONE_YIELD[config.zone];
   const orientationFactor = SOLAR_ORIENTATION_FACTOR[config.orientation];
@@ -232,7 +301,15 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
     status: SolarCheckStatus,
     standard: string,
     params: Record<string, ParamValue> = {},
-  ) => checks.push({ id, status, standard, params });
+    variant?: string,
+  ) =>
+    checks.push({
+      id,
+      status,
+      standard,
+      ...(variant ? { variant } : {}),
+      params,
+    });
 
   // 1. Open-circuit voltage at the minimum cell temperature.
   add(
@@ -267,7 +344,95 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
     },
   );
 
-  // 4. DC/AC sizing ratio (recommended band, not a hard REBT limit).
+  // 4. DC string cable: ampacity and voltage drop.
+  add(
+    'solar.dcCable',
+    dcCableOk ? 'pass' : 'fail',
+    'ITC-BT-40 / UNE-EN 62548',
+    {
+      section: config.dcCableSection,
+      length: config.dcCableLengthM,
+      design: round(dcDesignCurrent, 1),
+      ampacity: round(dcAmpacity, 0),
+      drop: round(dcVoltageDropPercent, 2),
+      maxDrop: SOLAR_DC_DROP_LIMIT_PERCENT,
+    },
+  );
+
+  // 5. Per-string DC fuse (or equivalent overcurrent protection).
+  if (config.dcFuseRatingA <= 0) {
+    if (config.strings >= SOLAR_FUSE_MIN_STRINGS) {
+      add(
+        'solar.dcFuse',
+        'fail',
+        'UNE-EN 62548 / ITC-BT-22',
+        {
+          fuse: 0,
+          min: round(dcFuseMinA, 1),
+          max: round(dcFuseMaxA, 1),
+          strings: config.strings,
+          isc: round(config.moduleIsc, 2),
+        },
+        'Missing',
+      );
+    } else {
+      add(
+        'solar.dcFuse',
+        'pass',
+        'UNE-EN 62548 / ITC-BT-22',
+        {
+          fuse: 0,
+          min: round(dcFuseMinA, 1),
+          max: round(dcFuseMaxA, 1),
+          strings: config.strings,
+          isc: round(config.moduleIsc, 2),
+        },
+        'NotRequired',
+      );
+    }
+  } else if (config.dcFuseRatingA + 0.01 < dcFuseMinA) {
+    add('solar.dcFuse', 'fail', 'UNE-EN 62548 / ITC-BT-22', {
+      fuse: config.dcFuseRatingA,
+      min: round(dcFuseMinA, 1),
+      max: round(dcFuseMaxA, 1),
+      strings: config.strings,
+      isc: round(config.moduleIsc, 2),
+    });
+  } else if (config.dcFuseRatingA - 0.01 > dcFuseMaxA) {
+    add('solar.dcFuse', 'warn', 'UNE-EN 62548 / ITC-BT-22', {
+      fuse: config.dcFuseRatingA,
+      min: round(dcFuseMinA, 1),
+      max: round(dcFuseMaxA, 1),
+      strings: config.strings,
+      isc: round(config.moduleIsc, 2),
+    });
+  } else {
+    add('solar.dcFuse', 'pass', 'UNE-EN 62548 / ITC-BT-22', {
+      fuse: config.dcFuseRatingA,
+      min: round(dcFuseMinA, 1),
+      max: round(dcFuseMaxA, 1),
+      strings: config.strings,
+      isc: round(config.moduleIsc, 2),
+    });
+  }
+
+  // 6. AC inverter cable: ampacity and voltage drop.
+  add(
+    'solar.acCable',
+    acCableOk ? 'pass' : 'fail',
+    'ITC-BT-40 / ITC-BT-19',
+    {
+      section: config.acCableSection,
+      length: config.acCableLengthM,
+      current: round(acCurrent, 1),
+      design: round(acDesignCurrent, 1),
+      ampacity: round(acAmpacity, 0),
+      drop: round(acVoltageDropPercent, 2),
+      maxDrop: SOLAR_AC_DROP_LIMIT_PERCENT,
+    },
+  );
+
+  // 7. DC/AC sizing ratio (recommended band, not a hard REBT limit).
   add(
     'solar.dcAcRatio',
     dcAcRatio >= 0.8 - 0.001 && dcAcRatio <= 1.35 + 0.001 ? 'pass' : 'warn',
@@ -281,7 +446,7 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
     },
   );
 
-  // 5-6. DC and AC protections / anti-islanding.
+  // 8-9. DC and AC protections / anti-islanding.
   add(
     'solar.dcProtections',
     config.dcProtections ? 'pass' : 'fail',
@@ -293,7 +458,7 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
     'ITC-BT-40 / RD 244/2019',
   );
 
-  // 7. Self-consumption mode and surplus handling.
+  // 10. Self-consumption mode and surplus handling.
   if (config.mode === 'surplus') {
     add('solar.gridMode', 'pass', 'RD 244/2019', {
       mode: '@solar.mode.surplus',
@@ -344,6 +509,19 @@ export function analyzeSolar(config: SolarConfig): SolarAnalysis {
     selfConsumptionPercent,
     annualSavingsEur,
     paybackYears,
+    dcDesignCurrent,
+    dcAmpacity,
+    dcVoltageDropPercent,
+    dcVoltageDropLimitPercent: SOLAR_DC_DROP_LIMIT_PERCENT,
+    dcCableOk,
+    dcFuseMinA,
+    dcFuseMaxA,
+    acCurrent,
+    acDesignCurrent,
+    acAmpacity,
+    acVoltageDropPercent,
+    acVoltageDropLimitPercent: SOLAR_AC_DROP_LIMIT_PERCENT,
+    acCableOk,
     hourly,
     checks,
     counts,

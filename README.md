@@ -21,9 +21,9 @@ interfaz completamente internacionalizada (ES/EN).
 - **Cálculo eléctrico en vivo** por circuito: intensidad de diseño (`Ib`),
   intensidad admisible (`Iz`, tabla B1 PVC de ITC-BT-19), caída de tensión y
   límites del 3 % (alumbrado) / 5 % (otros usos).
-- **Motor REBT** con más de 20 comprobaciones agrupadas por panel, circuitos,
-  envolvente/ubicación y buenas prácticas. Cada incidencia indica la referencia
-  normativa y permite saltar al dispositivo afectado.
+- **Motor REBT** con más de 30 comprobaciones agrupadas por panel, circuitos,
+  envolvente/ubicación, puesta a tierra y buenas prácticas. Cada incidencia
+  indica la referencia normativa y permite saltar al dispositivo afectado.
 - **Vista unifilar** en SVG generada automáticamente, con bloques de IGA,
   diferenciales, PIAs, DPS, contactores y cargas; los circuitos sin diferencial
   se destacan con línea discontinua.
@@ -38,9 +38,15 @@ interfaz completamente internacionalizada (ES/EN).
   Voc/Vmp/Isc/Imp, coeficiente de temperatura, ventana MPP, ratio DC/AC), elegir
   zona/orientación/inclinación y modalidad con o sin excedentes. Incluye esquema
   del sistema, perfil horario de generación y consumo, balance energético anual,
-  ahorro y retorno estimados, y 7 comprobaciones solares orientativas (Voc en
-  frío, ventana MPP, corriente, DC/AC, protecciones DC/AC y modalidad de
-  autoconsumo). El balance se integra en la memoria técnica.
+  ahorro y retorno estimados, y 10 comprobaciones solares orientativas (Voc en
+  frío, ventana MPP, corriente, cableado DC/AC con sección y caída, fusible por
+  string, ratio DC/AC, protecciones DC/AC y modalidad de autoconsumo). El
+  balance y el cableado se integran en la memoria técnica.
+- **Cortocircuito y puesta a tierra**: Ik presunta en el origen, poder de corte
+  del IGA y de los PIAs, disparo magnético al final de cada circuito y aviso de
+  selectividad IGA–PIA–diferencial. Esquema TT o TN-S, sección del conductor de
+  protección (ITC-BT-18), estimación de resistencia de picas verticales y
+  coordinación Ra × IΔn ≤ 50 V con los diferenciales.
 - **Simulación**: maniobra de IGA, diferenciales, PIAs y contactor; factor de
   carga del 50 % al 150 %; disparo por sobrecarga de PIAs y del IGA; registro de
   disparos y restablecimiento.
@@ -75,7 +81,7 @@ El workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publica
 `dist/` en GitHub Pages en cada push a `main`:
 
 1. Instala con Node.js 24 (`npm ci`).
-2. Ejecuta `npm run check` (tipos, ESLint, 112 tests y build).
+2. Ejecuta `npm run check` (tipos, ESLint, 133 tests y build).
 3. Sube el artefacto de Pages y lo despliega con las acciones oficiales.
 
 Vite usa `base: './'`, por lo que los assets son relativos y funcionan tanto en
@@ -84,8 +90,8 @@ la raíz como en `https://alexis900.github.io/cuadrolab/`.
 ## Stack
 
 - React 19 + TypeScript 5.9 + Vite 8
-- Vitest + Testing Library (112 tests unitarios y de componentes)
-- Playwright + Chromium (16 tests end-to-end)
+- Vitest + Testing Library (133 tests unitarios y de componentes)
+- Playwright + Chromium (17 tests end-to-end)
 - ESLint 10 + typescript-eslint
 - PWA con `vite-plugin-pwa` (Workbox); QR con `qrcode-generator`;
   compresión y XLSX con `fflate`
@@ -120,12 +126,14 @@ npm run check:all  # check + test:e2e
 
 | Referencia | Comprobaciones |
 | --- | --- |
+| ITC-BT-08 | Esquema de puesta a tierra TT (pica + diferencial) o TN-S (PE separado). |
 | ITC-BT-10 | Potencia mínima de vivienda: 5.750 W (básico) / 9.200 W (elevado). |
-| ITC-BT-17 | Presencia de IGA, poder de corte ≥ 4,5 kA, IP ≥ 30, IK ≥ 07, altura de montaje (1,4–2 m en vivienda; ≥ 1 m en local), ubicación fuera de dormitorios/baños y junto a la entrada, protección de todos los circuitos y poder de corte. |
+| ITC-BT-17 | Presencia de IGA, poder de corte ≥ 4,5 kA y frente a la Ik presunta, IP ≥ 30, IK ≥ 07, altura de montaje (1,4–2 m en vivienda; ≥ 1 m en local), ubicación fuera de dormitorios/baños y junto a la entrada y protección de todos los circuitos. |
+| ITC-BT-18 | Sección mínima del conductor de protección frente a la mayor fase (tabla 1) y estimación de la resistencia de picas verticales. |
 | ITC-BT-19 | Intensidad admisible (cobre, PVC, método B1, 40 °C, sin agrupamiento) y caída de tensión (3 % alumbrado / 5 % otros usos). |
-| ITC-BT-22 | `Ib ≤ In ≤ Iz` en cada circuito. |
+| ITC-BT-22 | `Ib ≤ In ≤ Iz` en cada circuito, poder de corte de los PIAs frente a la Ik, disparo magnético al final del circuito y aviso de selectividad IGA–PIA–diferencial. |
 | ITC-BT-23 | DPS necesario con acometida aérea; no exigible con acometida subterránea en su totalidad. |
-| ITC-BT-24 | Cobertura diferencial, sensibilidad de 30 mA en vivienda y recomendación de tipo A o superior. |
+| ITC-BT-24 | Cobertura diferencial, sensibilidad de 30 mA en vivienda, recomendación de tipo A o superior y coordinación Ra × IΔn ≤ 50 V en TT. |
 | ITC-BT-25 | Circuitos mínimos C1–C5, calibres y secciones mínimas de C1–C12 (tabla 1), máximo 5 circuitos por diferencial e intensidad asignada del diferencial ≥ IGA. |
 
 ### Solar fotovoltaica
@@ -134,8 +142,10 @@ La vista **Solar** aplica una selección orientativa de buenas prácticas y
 referencias de autoconsumo: ITC-BT-40 (instalaciones generadoras), RD 244/2019
 (autoconsumo y excedentes) y UNE-EN 62548 / ficha del inversor para el diseño
 del string. Comprueba Voc del string en frío, ventana MPP, corriente de entrada,
-ratio DC/AC, protecciones DC, protecciones AC/anti-islanding y modalidad de
-autoconsumo.
+cableado DC (sección, corriente de diseño 1,25 × Isc y caída con Imp), fusible
+por string (necesario desde 3 strings en paralelo, rango orientativo 1,25–2,4 ×
+Isc), cableado AC del inversor (sección y caída ≤ 1,5 %), ratio DC/AC,
+protecciones DC, protecciones AC/anti-islanding y modalidad de autoconsumo.
 
 La producción, el autoconsumo, los excedentes, el ahorro y el retorno se
 estiman con rendimientos zonales aproximados, un perfil solar y un perfil de
@@ -148,8 +158,14 @@ horario, la ficha real de los equipos ni la legalización de la instalación.
   de 0,08 mΩ/m; no se modelan agrupamientos, armónicos ni temperatura ambiente.
 - La demanda trifásica se estima sumando corrientes de línea (hipótesis
   conservadora); no se comprueba el equilibrio de fases.
-- La protección contra cortocircuitos se valida mediante el poder de corte del
-  IGA; no se calcula la intensidad de cortocircuito de la instalación.
+- La Ik en el origen es un dato del proyecto (4,5 kA por defecto). La
+  impedancia de fuente y el cortocircuito al final de cada circuito se estiman
+  con cobre, γ = 56 m/(Ω·mm²) y sin aportación de motores; el disparo magnético
+  se comprueba con el lazo fase–neutro. La selectividad es un aviso orientativo:
+  no sustituye las tablas de coordinación del fabricante.
+- La resistencia de tierra se estima con picas verticales de 16 mm de diámetro
+  y terreno homogéneo; no sustituye una medida de campo. La sección del
+  conductor de protección se contrasta con la mayor fase de los circuitos.
 - Las tablas están resumidas para prototipado. Para tramitación, consultar el
   REBT consolidado y las normas UNE de aplicación.
 

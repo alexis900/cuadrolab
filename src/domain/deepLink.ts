@@ -1,12 +1,14 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { parseProjectFile } from './serialization';
+import { EARTHING_SCHEMES, POWER_SETTINGS_DEFAULTS } from './powerSystem';
 import {
+  SOLAR_CABLE_SECTIONS,
   SOLAR_MODES,
   SOLAR_ORIENTATIONS,
   SOLAR_ZONES,
   createDefaultSolarConfig,
 } from './solar';
-import type { Device, Project, SolarConfig } from './types';
+import type { Device, Project, Section, SolarConfig } from './types';
 
 export type DeepLinkTarget = 'project' | 'report';
 
@@ -87,6 +89,7 @@ function encodeDevice(device: Device, all: Device[]): unknown[] {
         device.cosPhi,
         indexOfValue(USES, device.use),
         device.rcdId ? all.findIndex((item) => item.id === device.rcdId) : -1,
+        device.breakingCapacity,
       ];
     case 'spd':
       return [3, device.rail, device.slot, device.label, device.poles, device.uc, device.imax, device.up];
@@ -123,12 +126,30 @@ function encodeSolar(solar: SolarConfig): unknown[] {
     solar.investmentEur,
     solar.dcProtections ? 1 : 0,
     solar.acProtections ? 1 : 0,
+    solar.dcCableSection,
+    solar.dcCableLengthM,
+    solar.dcFuseRatingA,
+    solar.acCableSection,
+    solar.acCableLengthM,
+  ];
+}
+
+function encodePowerSettings(project: Project): unknown[] {
+  return [
+    project.supplyShortCircuitKa,
+    indexOfValue(EARTHING_SCHEMES, project.earthingScheme),
+    project.earthConductorSection,
+    project.earthResistivityOhmM,
+    project.earthRodLengthM,
+    project.earthRodCount,
   ];
 }
 
 function decodeSolar(raw: unknown): SolarConfig | undefined {
   if (!Array.isArray(raw) || raw.length < 26) return undefined;
   const defaults = createDefaultSolarConfig(false);
+  const numberAt = (index: number, fallback: number): number =>
+    typeof raw[index] === 'number' && Number.isFinite(raw[index]) ? (raw[index] as number) : fallback;
   return {
     enabled: Boolean(raw[0]),
     modulesPerString: raw[1] as number,
@@ -156,6 +177,15 @@ function decodeSolar(raw: unknown): SolarConfig | undefined {
     investmentEur: raw[23] as number,
     dcProtections: Boolean(raw[24]),
     acProtections: Boolean(raw[25]),
+    dcCableSection: SOLAR_CABLE_SECTIONS.includes(raw[26] as Section)
+      ? (raw[26] as Section)
+      : defaults.dcCableSection,
+    dcCableLengthM: numberAt(27, defaults.dcCableLengthM),
+    dcFuseRatingA: numberAt(28, defaults.dcFuseRatingA),
+    acCableSection: SOLAR_CABLE_SECTIONS.includes(raw[29] as Section)
+      ? (raw[29] as Section)
+      : defaults.acCableSection,
+    acCableLengthM: numberAt(30, defaults.acCableLengthM),
   };
 }
 
@@ -176,6 +206,7 @@ function compactProject(project: Project): unknown[] {
     indexOfValue(ROOMS, project.room),
     project.devices.map((device) => encodeDevice(device, project.devices)),
     encodeSolar(project.solar),
+    encodePowerSettings(project),
   ];
 }
 
@@ -232,6 +263,7 @@ function expandCompactProject(data: unknown): Record<string, unknown> | null {
           ...(name ? { name } : {}),
           rating: raw[6],
           curve: raw[7],
+          breakingCapacity: raw[15] ?? 6,
           phaseSystem: SYSTEMS[raw[8] as number] ?? 'mono',
           section: raw[9],
           length: raw[10],
@@ -276,6 +308,20 @@ function expandCompactProject(data: unknown): Record<string, unknown> | null {
   const name = typeof data[1] === 'string' ? data[1] : '';
   const nameKey = typeof data[2] === 'string' ? data[2] : '';
   const solar = decodeSolar(data[13]);
+  const rawPower = Array.isArray(data[14]) ? data[14] : null;
+  const power =
+    rawPower && rawPower.length >= 6
+      ? {
+          supplyShortCircuitKa: rawPower[0],
+          earthingScheme:
+            EARTHING_SCHEMES[rawPower[1] as number] ??
+            POWER_SETTINGS_DEFAULTS.earthingScheme,
+          earthConductorSection: rawPower[2],
+          earthResistivityOhmM: rawPower[3],
+          earthRodLengthM: rawPower[4],
+          earthRodCount: rawPower[5],
+        }
+      : {};
   return {
     ...(name.length > 0 ? { name } : {}),
     ...(nameKey.length > 0 ? { nameKey } : {}),
@@ -289,6 +335,7 @@ function expandCompactProject(data: unknown): Record<string, unknown> | null {
     height: data[10],
     room: ROOMS[data[11] as number] ?? 'entrance',
     devices,
+    ...power,
     ...(solar ? { solar } : {}),
   };
 }

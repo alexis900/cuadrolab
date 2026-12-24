@@ -4,6 +4,7 @@ import { rowsForEnclosure } from '../domain/rebt';
 import type {
   Analysis,
   BreakerRating,
+  BreakingCapacity,
   ContactorDevice,
   Curve,
   Device,
@@ -57,6 +58,7 @@ const ICONS: Record<Device['type'], ComponentType<IconProps>> = {
 };
 
 const IGA_RATINGS: IgaRating[] = [25, 32, 40, 50, 63];
+const BREAKING_CAPACITIES: BreakingCapacity[] = [3, 4.5, 6, 10];
 const RCD_RATINGS: RcdDevice['rating'][] = [25, 40, 63];
 const BREAKER_RATINGS: BreakerRating[] = [6, 10, 13, 16, 20, 25, 32, 40];
 const SECTIONS: Section[] = [1.5, 2.5, 4, 6, 10, 16, 25];
@@ -617,6 +619,24 @@ function McbForm({
             >
               <option value="B">B</option>
               <option value="C">C</option>
+            </select>
+          </Field>
+          <Field label={t('field.breakingCapacity')}>
+            <select
+              className="input"
+              value={device.breakingCapacity}
+              onChange={(event) =>
+                onUpdate({
+                  ...device,
+                  breakingCapacity: Number(event.target.value) as BreakingCapacity,
+                })
+              }
+            >
+              {BREAKING_CAPACITIES.map((value) => (
+                <option key={value} value={value}>
+                  {formatNumber(value)} kA
+                </option>
+              ))}
             </select>
           </Field>
         </div>

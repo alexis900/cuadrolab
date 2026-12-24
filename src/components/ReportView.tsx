@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { deviceModules, getMcbs } from '../domain/calc';
+import { analyzeShortCircuit, estimateEarthResistance } from '../domain/powerSystem';
 import { rowsForEnclosure } from '../domain/rebt';
 import { analyzeSolar } from '../domain/solar';
 import type {
@@ -31,7 +32,13 @@ interface ReportViewProps {
   analysis: Analysis;
 }
 
-const CATEGORY_ORDER: CheckCategory[] = ['panel', 'circuits', 'enclosure', 'practice'];
+const CATEGORY_ORDER: CheckCategory[] = [
+  'panel',
+  'circuits',
+  'enclosure',
+  'earthing',
+  'practice',
+];
 
 function byPosition<T extends Device>(devices: T[]): T[] {
   return [...devices].sort((a, b) => a.rail - b.rail || a.slot - b.slot);
@@ -108,6 +115,14 @@ export function ReportView({ project, analysis }: ReportViewProps) {
 
   const bomTable = buildBomTable(project, locale, t, formatNumber);
   const solarAnalysis = project.solar.enabled ? analyzeSolar(project.solar) : null;
+  const shortCircuit = analyzeShortCircuit(project);
+  const earthResistance = estimateEarthResistance(
+    project.earthResistivityOhmM,
+    project.earthRodLengthM,
+    project.earthRodCount,
+  );
+  const earthSchemeKey =
+    project.earthingScheme === 'TT' ? 'earthing.tt' : 'earthing.tn-s';
 
   const statusIcon =
     analysis.status === 'pass' ? (
@@ -239,6 +254,34 @@ export function ReportView({ project, analysis }: ReportViewProps) {
                   : project.supplyLine === 'underground'
                     ? `${t('report.spdNone')} · ${t('report.notesValue')}`
                     : t('report.spdNone')}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('report.shortCircuit')}</dt>
+              <dd>
+                {t('report.shortCircuitValue', {
+                  ik: formatNumber(project.supplyShortCircuitKa, {
+                    maximumFractionDigits: 1,
+                  }),
+                  minIk:
+                    shortCircuit.minIkEndKa !== null
+                      ? formatNumber(shortCircuit.minIkEndKa, {
+                          maximumFractionDigits: 2,
+                        })
+                      : t('report.none'),
+                })}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('report.earthing')}</dt>
+              <dd>
+                {t('report.earthingValue', {
+                  scheme: t(earthSchemeKey),
+                  section: formatNumber(project.earthConductorSection),
+                  resistance: formatNumber(earthResistance, {
+                    maximumFractionDigits: 1,
+                  }),
+                })}
               </dd>
             </div>
           </dl>
@@ -408,6 +451,28 @@ export function ReportView({ project, analysis }: ReportViewProps) {
                     { maximumFractionDigits: 0 },
                   ),
                 })}
+              </p>
+              <p className="report-solar-config">
+                <strong>{t('report.solar.cabling')}:</strong>{' '}
+                {t('report.solar.cablingValue', {
+                  dcSection: formatNumber(project.solar.dcCableSection),
+                  dcLength: formatNumber(project.solar.dcCableLengthM),
+                  dcDrop: formatNumber(solarAnalysis.dcVoltageDropPercent, {
+                    maximumFractionDigits: 2,
+                  }),
+                  acSection: formatNumber(project.solar.acCableSection),
+                  acLength: formatNumber(project.solar.acCableLengthM),
+                  acDrop: formatNumber(solarAnalysis.acVoltageDropPercent, {
+                    maximumFractionDigits: 2,
+                  }),
+                })}
+                {' · '}
+                {t('report.solar.fuseLabel')}:{' '}
+                {project.solar.dcFuseRatingA > 0
+                  ? t('report.solar.fuseValue', {
+                      fuse: formatNumber(project.solar.dcFuseRatingA),
+                    })
+                  : t('report.solar.fuseNone')}
               </p>
             </>
           )}

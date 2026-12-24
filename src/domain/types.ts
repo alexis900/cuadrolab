@@ -2,6 +2,7 @@ export type InstallationType = 'dwelling' | 'commercial' | 'industrial';
 export type DwellingGrade = 'basic' | 'elevated';
 export type SupplySystem = 'mono' | 'tri';
 export type SupplyLine = 'overhead' | 'underground';
+export type EarthingScheme = 'TT' | 'TN-S';
 export type LocationRoom =
   | 'entrance'
   | 'hall'
@@ -60,6 +61,7 @@ export interface McbDevice extends DeviceBase {
   nameKey?: string;
   rating: BreakerRating;
   curve: Curve;
+  breakingCapacity: BreakingCapacity;
   phaseSystem: SupplySystem;
   section: Section;
   length: number;
@@ -141,6 +143,16 @@ export interface SolarConfig {
   investmentEur: number;
   dcProtections: boolean;
   acProtections: boolean;
+  /** One-way string-to-inverter DC cable section (mm²). */
+  dcCableSection: Section;
+  /** One-way distance between the generator and the inverter (m). */
+  dcCableLengthM: number;
+  /** Per-string DC fuse rating in A; 0 means no fuse. */
+  dcFuseRatingA: number;
+  /** Inverter-to-main-panel AC cable section (mm²). */
+  acCableSection: Section;
+  /** Distance between the inverter and the main panel (m). */
+  acCableLengthM: number;
 }
 
 /**
@@ -170,6 +182,15 @@ export interface Project {
   ikRating: IkRating;
   height: number;
   room: LocationRoom;
+  /** Prospective short-circuit current at the origin (kA). */
+  supplyShortCircuitKa: number;
+  earthingScheme: EarthingScheme;
+  /** Main protective conductor section from the electrode/bonding to the panel (mm²). */
+  earthConductorSection: Section;
+  /** Soil resistivity used to estimate the vertical rod resistance (Ω·m). */
+  earthResistivityOhmM: number;
+  earthRodLengthM: number;
+  earthRodCount: number;
   devices: Device[];
   simulation: ProjectSimulation;
   loadSimulation: LoadSimulationState;
@@ -190,11 +211,17 @@ export type ProjectSettingsPatch = Partial<
     | 'ikRating'
     | 'height'
     | 'room'
+    | 'supplyShortCircuitKa'
+    | 'earthingScheme'
+    | 'earthConductorSection'
+    | 'earthResistivityOhmM'
+    | 'earthRodLengthM'
+    | 'earthRodCount'
   >
 >;
 
 export type CheckStatus = 'pass' | 'warn' | 'fail';
-export type CheckCategory = 'panel' | 'circuits' | 'enclosure' | 'practice';
+export type CheckCategory = 'panel' | 'circuits' | 'enclosure' | 'earthing' | 'practice';
 export type ParamValue = string | number | string[];
 
 export interface CheckResult {

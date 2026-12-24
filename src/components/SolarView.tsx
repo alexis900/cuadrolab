@@ -1,5 +1,7 @@
 import { useId, useMemo } from 'react';
 import {
+  SOLAR_CABLE_SECTIONS,
+  SOLAR_FUSE_MIN_STRINGS,
   SOLAR_ORIENTATIONS,
   SOLAR_ZONES,
   SOLAR_ZONE_YIELD,
@@ -8,6 +10,7 @@ import {
 } from '../domain/solar';
 import type {
   Project,
+  Section,
   SelfConsumptionMode,
   SolarConfig,
   SolarOrientationId,
@@ -198,6 +201,11 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
         })
       : t('solar.noPayback');
 
+  const fuseCheck = analysis.checks.find((check) => check.id === 'solar.dcFuse');
+  const fuseTone =
+    fuseCheck?.status === 'fail' ? 'is-bad' : fuseCheck?.status === 'warn' ? 'is-warn' : '';
+  const fuseRequired = solar.strings >= SOLAR_FUSE_MIN_STRINGS;
+
   const statusIcon =
     analysis.status === 'pass' ? (
       <CircleCheck size={15} />
@@ -387,6 +395,84 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
 
             <section className="solar-card">
               <div className="solar-card-head">
+                <h2>{t('solar.section.cabling')}</h2>
+              </div>
+              <div className="solar-cable-grid">
+                <article
+                  className={`solar-cable-item${analysis.dcCableOk ? '' : ' is-bad'}`}
+                >
+                  <span className="solar-cable-tag">{t('solar.cabling.dc')}</span>
+                  <strong>
+                    {fmt(solar.dcCableSection, 1)} mm² · {fmt(solar.dcCableLengthM, 0)} m
+                  </strong>
+                  <span>
+                    {t('solar.cabling.ampacity', {
+                      design: fmt(analysis.dcDesignCurrent, 1),
+                      ampacity: fmt(analysis.dcAmpacity, 0),
+                    })}
+                  </span>
+                  <span>
+                    {t('solar.cabling.drop', {
+                      drop: fmt(analysis.dcVoltageDropPercent, 2),
+                      max: fmt(analysis.dcVoltageDropLimitPercent, 1),
+                    })}
+                  </span>
+                </article>
+
+                <article
+                  className={`solar-cable-item${analysis.acCableOk ? '' : ' is-bad'}`}
+                >
+                  <span className="solar-cable-tag">{t('solar.cabling.ac')}</span>
+                  <strong>
+                    {fmt(solar.acCableSection, 1)} mm² · {fmt(solar.acCableLengthM, 0)} m
+                  </strong>
+                  <span>
+                    {t('solar.cabling.acCurrent', {
+                      current: fmt(analysis.acCurrent, 1),
+                    })}
+                  </span>
+                  <span>
+                    {t('solar.cabling.ampacity', {
+                      design: fmt(analysis.acDesignCurrent, 1),
+                      ampacity: fmt(analysis.acAmpacity, 0),
+                    })}
+                  </span>
+                  <span>
+                    {t('solar.cabling.drop', {
+                      drop: fmt(analysis.acVoltageDropPercent, 2),
+                      max: fmt(analysis.acVoltageDropLimitPercent, 1),
+                    })}
+                  </span>
+                </article>
+
+                <article className={`solar-cable-item${fuseTone ? ` ${fuseTone}` : ''}`}>
+                  <span className="solar-cable-tag">{t('solar.cabling.fuse')}</span>
+                  <strong>
+                    {solar.dcFuseRatingA > 0
+                      ? t('solar.cabling.fuseValue', {
+                          fuse: fmt(solar.dcFuseRatingA, 0),
+                          min: fmt(analysis.dcFuseMinA, 1),
+                          max: fmt(analysis.dcFuseMaxA, 1),
+                        })
+                      : t('solar.cabling.fuseNone', {
+                          min: fmt(analysis.dcFuseMinA, 1),
+                          max: fmt(analysis.dcFuseMaxA, 1),
+                        })}
+                  </strong>
+                  <span>
+                    {t('solar.cabling.fuseNote', { strings: solar.strings })}
+                  </span>
+                  <span>
+                    {fuseRequired
+                      ? t('solar.cabling.fuseRequired')
+                      : t('solar.cabling.fuseOptional')}
+                  </span>
+                </article>
+              </div>
+            </section>
+
+            <section className="solar-card">
+              <div className="solar-card-head">
                 <h2>{t('solar.section.profile')}</h2>
               </div>
               <SolarProfileChart hourly={analysis.hourly} />
@@ -455,7 +541,10 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                         <span className="check-ref">{check.standard}</span>
                       </div>
                       <p className="check-message">
-                        {t(`checks.${check.id}.${check.status}`, check.params)}
+                        {t(
+                          `checks.${check.id}.${check.status}${check.variant ?? ''}`,
+                          check.params,
+                        )}
                       </p>
                     </div>
                   </li>
@@ -722,6 +811,79 @@ export function SolarView({ project, onUpdateSolar }: SolarViewProps) {
                     step={100}
                     suffix="€"
                     onChange={(value) => onUpdateSolar({ investmentEur: value })}
+                  />
+                </Field>
+              </div>
+            </section>
+
+            <section className="solar-config-section">
+              <h3>{t('solar.config.cabling')}</h3>
+              <div className="field-grid">
+                <Field label={t('solar.config.field.dcCableSection')}>
+                  <select
+                    className="input"
+                    value={solar.dcCableSection}
+                    onChange={(event) =>
+                      onUpdateSolar({
+                        dcCableSection: Number(event.target.value) as Section,
+                      })
+                    }
+                  >
+                    {SOLAR_CABLE_SECTIONS.map((section) => (
+                      <option key={section} value={section}>
+                        {formatNumber(section)} mm²
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={t('solar.config.field.dcCableLengthM')}>
+                  <NumberInput
+                    value={solar.dcCableLengthM}
+                    min={0.5}
+                    max={500}
+                    step={1}
+                    suffix="m"
+                    onChange={(value) => onUpdateSolar({ dcCableLengthM: value })}
+                  />
+                </Field>
+                <Field
+                  label={t('solar.config.field.dcFuseRatingA')}
+                  hint={t('solar.config.field.dcFuseHint')}
+                >
+                  <NumberInput
+                    value={solar.dcFuseRatingA}
+                    min={0}
+                    max={125}
+                    step={1}
+                    suffix="A"
+                    onChange={(value) => onUpdateSolar({ dcFuseRatingA: value })}
+                  />
+                </Field>
+                <Field label={t('solar.config.field.acCableSection')}>
+                  <select
+                    className="input"
+                    value={solar.acCableSection}
+                    onChange={(event) =>
+                      onUpdateSolar({
+                        acCableSection: Number(event.target.value) as Section,
+                      })
+                    }
+                  >
+                    {SOLAR_CABLE_SECTIONS.map((section) => (
+                      <option key={section} value={section}>
+                        {formatNumber(section)} mm²
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={t('solar.config.field.acCableLengthM')}>
+                  <NumberInput
+                    value={solar.acCableLengthM}
+                    min={0.5}
+                    max={500}
+                    step={1}
+                    suffix="m"
+                    onChange={(value) => onUpdateSolar({ acCableLengthM: value })}
                   />
                 </Field>
               </div>

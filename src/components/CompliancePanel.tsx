@@ -15,7 +15,13 @@ interface CompliancePanelProps {
   onOpenDevice: (deviceId: string) => void;
 }
 
-const CATEGORY_ORDER: CheckCategory[] = ['panel', 'circuits', 'enclosure', 'practice'];
+const CATEGORY_ORDER: CheckCategory[] = [
+  'panel',
+  'circuits',
+  'enclosure',
+  'earthing',
+  'practice',
+];
 const STATUS_WEIGHT: Record<CheckResult['status'], number> = { fail: 0, warn: 1, pass: 2 };
 
 function SortIcon({ status }: { status: CheckResult['status'] }) {

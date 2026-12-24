@@ -1236,6 +1236,10 @@ svg {
   min-width: 0;
 }
 
+.field-wide {
+  grid-column: 1 / -1;
+}
+
 .field-label {
   font-size: 11.3px;
   font-weight: 600;

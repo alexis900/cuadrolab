@@ -172,6 +172,7 @@ export function buildNewDevice(project: Project, type: DeviceType): Device {
         nameKey: data.nameKey,
         rating: data.rating,
         curve: 'C',
+        breakingCapacity: 6,
         phaseSystem: project.system,
         section: data.section,
         length: 15,

@@ -226,6 +226,23 @@ export const en: Record<TranslationKey, string> = {
   'settings.heightHintLocal': 'Commercial or industrial: at least 1 m (ITC-BT-17 §1.1).',
   'settings.room': 'Panel location',
   'settings.locationSection': 'Location',
+  'settings.protectionSection': 'Short-circuit and earthing',
+  'settings.supplyShortCircuitKa': 'Prospective Ik at origin',
+  'settings.supplyShortCircuitHint':
+    'Prospective short-circuit current at the supply point (ITC-BT-22).',
+  'settings.earthingScheme': 'Earthing scheme',
+  'settings.earthingSchemeHint':
+    'TT: earth rod and RCD; TN-S: protective conductor and fault loop (ITC-BT-08).',
+  'settings.earthConductorSection': 'Main protective conductor',
+  'settings.earthResistivity': 'Soil resistivity (ρ)',
+  'settings.earthRodLength': 'Length of each rod',
+  'settings.earthRodCount': 'Number of rods',
+  'settings.earthResistance': 'Estimated earth resistance',
+  'settings.earthHint':
+    'Guidance estimate with 16 mm diameter vertical rods. ≤ {recommended} Ω is recommended and Ra × IΔn ≤ {voltage} V must hold with the installed RCDs.',
+
+  'earthing.tt': 'TT (earth rod + RCD)',
+  'earthing.tn-s': 'TN-S (separate PE)',
 
   'field.label': 'Designation',
   'field.code': 'Circuit code',
@@ -306,10 +323,11 @@ export const en: Record<TranslationKey, string> = {
   'rebt.issuesCount': 'Issues: {count}',
   'rebt.disclaimer':
     'Guidance check based on RD 842/2002 (REBT). It does not replace the technical design or certification by an authorised installer.',
-  'rebt.scope': 'Scope: ITC-BT-17, 19, 22, 23, 24 and 25.',
+  'rebt.scope': 'Scope: ITC-BT-08, 17, 18, 19, 22, 23, 24 and 25.',
   'rebt.category.panel': 'Panel and main protective devices',
   'rebt.category.circuits': 'Circuits',
   'rebt.category.enclosure': 'Enclosure and location',
+  'rebt.category.earthing': 'Earthing',
   'rebt.category.practice': 'Good practice',
   'rebt.issuesTitle': 'Issues',
   'rebt.noIssues': 'No issues: all checks passed.',
@@ -328,9 +346,24 @@ export const en: Record<TranslationKey, string> = {
     'The {rating} A IGA is insufficient: at least {required} A are required (calculated demand: {demand} A).',
   'checks.iga.breakingCapacity.title': 'IGA breaking capacity',
   'checks.iga.breakingCapacity.pass':
-    'Breaking capacity of {value} kA meets the {minimum} kA minimum.',
+    'Breaking capacity of {value} kA covers the prospective Ik of {ik} kA at origin (required minimum: {minimum} kA).',
   'checks.iga.breakingCapacity.fail':
-    'Breaking capacity of {value} kA is below the {minimum} kA minimum required for dwellings.',
+    'Breaking capacity of {value} kA is below the prospective Ik of {ik} kA at origin (required minimum: {minimum} kA). Install an IGA with a higher breaking capacity.',
+  'checks.shortCircuit.mcbBreaking.title': 'MCB breaking capacity',
+  'checks.shortCircuit.mcbBreaking.pass':
+    'All {count} MCBs have sufficient breaking capacity (minimum {minBreaking} kA ≥ Ik {ik} kA).',
+  'checks.shortCircuit.mcbBreaking.fail':
+    'Insufficient breaking capacity in {circuits}: {minBreaking} kA < Ik {ik} kA. Replace the MCBs with higher breaking capacity models.',
+  'checks.shortCircuit.magneticTrip.title': 'Magnetic short-circuit tripping',
+  'checks.shortCircuit.magneticTrip.pass':
+    'Sufficient short-circuit current at circuit ends: minimum {minIk} kA in {minCode} versus {minThreshold} A magnetic threshold.',
+  'checks.shortCircuit.magneticTrip.warn':
+    'Short-circuit current at the end of {circuits} does not ensure magnetic tripping: {minIk} kA < {minThreshold} A. Shorten the runs or increase the cable section (in TT, the RCD covers earth faults).',
+  'checks.shortCircuit.selectivity.title': 'IGA–MCB–RCD selectivity',
+  'checks.shortCircuit.selectivity.pass':
+    'IGA–MCB coordination: {iga} A IGA versus largest {maxMcb} A MCB ({code}), ratio {ratio}. Full selectivity is usually recommended at ≥ {recommended} with manufacturer-coordinated curves and RCDs.',
+  'checks.shortCircuit.selectivity.warn':
+    'Possible lack of IGA–MCB selectivity: the {maxMcb} A MCB equals or exceeds the {iga} A IGA. Coordinate IGA–MCB–RCD curves according to the manufacturer.',
   'checks.rcd.present.title': 'Residual current protection',
   'checks.rcd.present.pass': 'Residual current protection installed ({count}).',
   'checks.rcd.present.fail': 'The residual current device is missing.',
@@ -436,6 +469,29 @@ export const en: Record<TranslationKey, string> = {
     'Reserve of {free} free modules (recommended minimum: {min}).',
   'checks.enclosure.reserve.warn':
     'Only {free} free modules left. Reserving at least {min} modules for future extensions is recommended.',
+  'checks.earthing.conductor.title': 'Protective conductor section',
+  'checks.earthing.conductor.pass':
+    '{section} mm² protective conductor: meets the {required} mm² required for the largest {maxPhaseSection} mm² phase conductor (ITC-BT-18).',
+  'checks.earthing.conductor.passEmpty':
+    '{section} mm² main protective conductor planned; there are no circuits yet.',
+  'checks.earthing.conductor.fail':
+    '{section} mm² protective conductor too small: the largest {maxPhaseSection} mm² phase conductor requires {required} mm² (ITC-BT-18 Table 1).',
+  'checks.earthing.electrode.title': 'Earth rod and earth resistance',
+  'checks.earthing.electrode.pass':
+    'Estimated earth resistance: {resistance} Ω (rods: {rods} × {length} m; ρ = {resistivity} Ω·m) ≤ {recommended} Ω recommended.',
+  'checks.earthing.electrode.warn':
+    'Estimated earth resistance: {resistance} Ω (rods: {rods} × {length} m; ρ = {resistivity} Ω·m), above the recommended {recommended} Ω. Add rods, lengthen them or improve the soil.',
+  'checks.earthing.electrode.passTN':
+    'Scheme {scheme}: fault protection relies on the loop impedance; the estimated rod resistance ({resistance} Ω) does not govern tripping.',
+  'checks.earthing.coordination.title': 'RCD–earthing coordination',
+  'checks.earthing.coordination.pass':
+    'TT coordination: {resistance} Ω × {sensitivity} mA = {voltage} V ≤ {limitVoltage} V (Ra limit: {limitOhm} Ω).',
+  'checks.earthing.coordination.fail':
+    'Insufficient TT coordination: {resistance} Ω × {sensitivity} mA = {voltage} V exceeds {limitVoltage} V. Reduce the earth resistance (max. {limitOhm} Ω for {sensitivity} mA) or install more sensitive RCDs.',
+  'checks.earthing.coordination.failNoRcd':
+    'TT scheme without RCD: indirect contact protection requires an RCD satisfying Ra × IΔn ≤ {limitVoltage} V (estimated R: {resistance} Ω).',
+  'checks.earthing.coordination.passTN':
+    'Scheme {scheme}: indirect contact protection depends on the fault loop impedance; keep the 30 mA RCD as additional protection.',
 
   'rebt.sim.sheetTitle': 'Single-line diagram',
   'rebt.sim.incoming': '{line} supply',
@@ -662,6 +718,7 @@ export const en: Record<TranslationKey, string> = {
   'solar.config.inverter': 'Inverter',
   'solar.config.site': 'Location and consumption',
   'solar.config.grid': 'Grid connection and protections',
+  'solar.config.cabling': 'DC cabling and fuse',
   'solar.config.field.modulesPerString': 'Panels per string',
   'solar.config.field.strings': 'Strings in parallel',
   'solar.config.field.moduleWatts': 'Panel power',
@@ -687,6 +744,24 @@ export const en: Record<TranslationKey, string> = {
   'solar.config.field.investmentEur': 'Estimated investment',
   'solar.config.field.dcProtections': 'DC isolator and SPD',
   'solar.config.field.acProtections': 'AC protection and anti-islanding',
+  'solar.config.field.dcCableSection': 'DC cable section',
+  'solar.config.field.dcCableLengthM': 'DC length (one way)',
+  'solar.config.field.dcFuseRatingA': 'Fuse per string',
+  'solar.config.field.dcFuseHint': '0 = no fuse',
+  'solar.config.field.acCableSection': 'AC cable section',
+  'solar.config.field.acCableLengthM': 'AC length',
+  'solar.section.cabling': 'DC / AC cabling and fuse',
+  'solar.cabling.dc': 'DC run (string → inverter)',
+  'solar.cabling.ac': 'AC run (inverter → panel)',
+  'solar.cabling.ampacity': '{design} A design ≤ {ampacity} A ampacity',
+  'solar.cabling.acCurrent': 'Inverter output: {current} A',
+  'solar.cabling.drop': 'Voltage drop {drop} % (max. {max} %)',
+  'solar.cabling.fuse': 'Fuse per string',
+  'solar.cabling.fuseValue': '{fuse} A · range {min}–{max} A',
+  'solar.cabling.fuseNone': 'No fuse · range {min}–{max} A',
+  'solar.cabling.fuseNote': 'Parallel strings: {strings}',
+  'solar.cabling.fuseRequired': 'Required with 3 or more strings',
+  'solar.cabling.fuseOptional': 'Optional with 1–2 strings',
   'solar.zoneOption': '{zone} · {yield} kWh/kWp·year',
   'solar.zones.madrid': 'Madrid',
   'solar.zones.seville': 'Seville',
@@ -717,6 +792,27 @@ export const en: Record<TranslationKey, string> = {
     'Module Imp: {value} A ≤ inverter input {max} A (Isc: {isc} A).',
   'checks.solar.inputCurrent.fail':
     'Module Imp: {value} A exceeds the inverter input of {max} A.',
+  'checks.solar.dcCable.title': 'DC string cable',
+  'checks.solar.dcCable.pass':
+    '{section} mm², {length} m DC cable: carries {ampacity} A (design {design} A) with {drop} % drop (max. {maxDrop} %).',
+  'checks.solar.dcCable.fail':
+    '{section} mm², {length} m DC cable is insufficient: carries {ampacity} A versus {design} A design current or {drop} % > {maxDrop} % drop. Increase the section or shorten the run.',
+  'checks.solar.dcFuse.title': 'DC fuse per string',
+  'checks.solar.dcFuse.pass':
+    '{fuse} A DC fuse: within the guidance range {min}–{max} A (1.25–2.4 × Isc = {isc} A).',
+  'checks.solar.dcFuse.passNotRequired':
+    'No fuse per string: with fewer than 3 parallel strings it is not mandatory; isolator and DC SPD protection remains.',
+  'checks.solar.dcFuse.fail':
+    '{fuse} A DC fuse is too small: the guidance minimum is {min} A (1.25 × Isc = {isc} A).',
+  'checks.solar.dcFuse.failMissing':
+    'Per-string fuse missing: with {strings} parallel strings a fuse of {min}–{max} A is required.',
+  'checks.solar.dcFuse.warn':
+    '{fuse} A DC fuse is oversized: the guidance maximum is {max} A (2.4 × Isc = {isc} A).',
+  'checks.solar.acCable.title': 'Inverter AC cable',
+  'checks.solar.acCable.pass':
+    '{section} mm², {length} m AC cable: carries {ampacity} A (inverter output {current} A; design {design} A) with {drop} % drop (max. {maxDrop} %).',
+  'checks.solar.acCable.fail':
+    '{section} mm², {length} m AC cable is insufficient: carries {ampacity} A versus {design} A design current or {drop} % > {maxDrop} % drop. Increase the section or shorten the run.',
   'checks.solar.dcAcRatio.title': 'DC/AC ratio',
   'checks.solar.dcAcRatio.pass':
     'DC/AC ratio of {ratio} ({kwp} kWp / {inverter} kW): within {min}–{max}.',
@@ -747,6 +843,17 @@ export const en: Record<TranslationKey, string> = {
   'report.solar.config': 'PV configuration',
   'report.solar.configValue':
     '{count} panels of {watts} Wp ({kwp} kWp) · {perString} in series × {strings} in parallel · {inverter} kW inverter · {zone} · {orientation} · {tilt}°',
+  'report.solar.cabling': 'Cabling and fuse',
+  'report.solar.cablingValue':
+    'DC {dcSection} mm² ({dcLength} m, {dcDrop} % drop) · AC {acSection} mm² ({acLength} m, {acDrop} % drop)',
+  'report.solar.fuseLabel': 'Fuse per string',
+  'report.solar.fuseValue': '{fuse} A',
+  'report.solar.fuseNone': 'no fuse',
+  'report.shortCircuit': 'Short-circuit at origin',
+  'report.shortCircuitValue':
+    'Prospective Ik {ik} kA · minimum at circuit ends {minIk} kA',
+  'report.earthing': 'Earthing',
+  'report.earthingValue': '{scheme} · PE {section} mm² · estimated R {resistance} Ω',
 
   'report.kicker': 'Prototyping report',
   'report.title': 'Electrical panel technical report',
@@ -906,8 +1013,10 @@ export const en: Record<TranslationKey, string> = {
     'ITC-BT-17 · general control and protection devices, location, IP/IK ratings and breaking capacity.',
   'help.scope19':
     'ITC-BT-19 · cross-sections, current-carrying capacities and voltage drop (3 % lighting / 5 % other uses).',
+  'help.scope18':
+    'ITC-BT-08 / ITC-BT-18 · earthing schemes, protective conductors and earth rods.',
   'help.scope22':
-    'ITC-BT-22 · protection against overloads and short circuits (Ib ≤ In ≤ Iz).',
+    'ITC-BT-22 · protection against overloads and short circuits (Ib ≤ In ≤ Iz), breaking capacity, magnetic tripping and selectivity.',
   'help.scope23':
     'ITC-BT-23 · protection against overvoltages; SPD required with an overhead supply.',
   'help.scope24':

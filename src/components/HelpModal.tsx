@@ -32,6 +32,7 @@ const SHORTCUTS = [
 
 const SCOPE = [
   'help.scope17',
+  'help.scope18',
   'help.scope19',
   'help.scope22',
   'help.scope23',

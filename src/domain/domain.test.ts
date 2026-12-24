@@ -294,6 +294,7 @@ describe('REBT compliance engine', () => {
         nameKey: 'circuits.extra',
         rating: 10,
         curve: 'C',
+        breakingCapacity: 6,
         phaseSystem: 'mono',
         section: 1.5,
         length: 10,
@@ -335,11 +336,11 @@ describe('REBT compliance engine', () => {
       'commercial',
       'blank',
     ]);
-    expect(analyzeProject(projectFrom('elevated')).checks).toHaveLength(25);
-    expect(analyzeProject(projectFrom('elevated-solar')).checks).toHaveLength(25);
+    expect(analyzeProject(projectFrom('elevated')).checks).toHaveLength(31);
+    expect(analyzeProject(projectFrom('elevated-solar')).checks).toHaveLength(31);
     expect(projectFrom('elevated-solar').solar.enabled).toBe(true);
-    expect(analyzeProject(projectFrom('basic')).checks).toHaveLength(25);
-    expect(analyzeProject(projectFrom('commercial')).checks).toHaveLength(19);
+    expect(analyzeProject(projectFrom('basic')).checks).toHaveLength(31);
+    expect(analyzeProject(projectFrom('commercial')).checks).toHaveLength(25);
     expect(analyzeProject(projectFrom('blank')).checks.length).toBeGreaterThan(8);
   });
 });

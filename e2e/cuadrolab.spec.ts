@@ -62,7 +62,7 @@ test('edits a circuit, shows REBT non-compliance and fixes it', async ({ page })
 
   await statusPill(page).click();
   await expect(page.getByText('No cumple el REBT')).toBeVisible();
-  await expect(page.getByText('88%')).toBeVisible();
+  await expect(page.getByText('90%')).toBeVisible();
   await expect(
     page.getByText(/La intensidad de cálculo supera el calibre del PIA en C1/),
   ).toBeVisible();
@@ -294,7 +294,7 @@ test('uses templates, renders schematic and report, and exports a printable PDF'
   await expect(
     page.getByRole('heading', { name: 'Memoria técnica del cuadro eléctrico' }),
   ).toBeVisible();
-  await expect(page.getByText(/19 de 19 comprobaciones superadas/)).toBeVisible();
+  await expect(page.getByText(/25 de 25 comprobaciones superadas/)).toBeVisible();
   await expect(page.getByRole('heading', { name: /Relación de materiales/ })).toBeVisible();
   await expect(page.getByText('Potencia de cálculo')).toBeVisible();
   await page.screenshot({ path: 'e2e/screenshots/memoria-local.png' });
@@ -459,20 +459,31 @@ test('sizes and checks a solar self-consumption installation from the solar temp
   await expect(page.locator('.solar-status-pill')).toHaveText('Diseño solar conforme');
   await expect(page.locator('.solar-metrics')).toContainText('2,7 kWp');
   await expect(page.locator('.solar-metrics')).toContainText('3715 kWh');
-  await expect(page.getByText('7 de 7 comprobaciones solares superadas')).toBeVisible();
+  await expect(page.getByText('10 de 10 comprobaciones solares superadas')).toBeVisible();
   await expect(
     page.getByRole('img', { name: 'Perfil horario de generación solar y consumo' }),
   ).toBeVisible();
   await expect(page.locator('.solar-flow')).toContainText('Generador FV');
   await expect(page.locator('.solar-flow')).toContainText('Protección AC + anti-islanding');
   await expect(page.locator('.solar-chart')).toBeVisible();
+  await expect(page.locator('.solar-cable-grid')).toContainText('Tramo DC (string → inversor)');
+  await expect(page.locator('.solar-cable-grid')).toContainText('Tramo AC (inversor → cuadro)');
+  await expect(page.locator('.solar-cable-grid')).toContainText('Fusible por string');
+  await expect(page.locator('.solar-cable-grid')).toContainText('14,3 A de diseño ≤ 54 A admisibles');
   await page.screenshot({ path: 'e2e/screenshots/solar.png' });
+
+  // A long AC inverter run exceeds the 1.5 % voltage-drop guidance.
+  await page.getByLabel('Longitud AC').fill('50');
+  await expect(page.locator('.solar-status-pill')).toHaveText('Revisar diseño solar');
+  await expect(page.getByText(/Cable AC de 4 mm² y 50 m insuficiente/)).toBeVisible();
+  await page.getByLabel('Longitud AC').fill('15');
+  await expect(page.locator('.solar-status-pill')).toHaveText('Diseño solar conforme');
 
   // A 22-panel string exceeds the inverter 1,000 V limit at cold temperature.
   await page.getByLabel('Paneles en serie').fill('22');
   await expect(page.locator('.solar-status-pill')).toHaveText('Revisar diseño solar');
   await expect(page.getByText(/supera los 1000 V máximos del inversor/)).toBeVisible();
-  await expect(page.getByText('4 de 7 comprobaciones solares superadas')).toBeVisible();
+  await expect(page.getByText('7 de 10 comprobaciones solares superadas')).toBeVisible();
   await page.getByLabel('Paneles en serie').fill('6');
   await expect(page.locator('.solar-status-pill')).toHaveText('Diseño solar conforme');
 
@@ -490,8 +501,64 @@ test('sizes and checks a solar self-consumption installation from the solar temp
     page.getByRole('heading', { name: '3. Instalación solar fotovoltaica' }),
   ).toBeVisible();
   await expect(page.getByText(/6 paneles de 450 Wp \(2,7 kWp\)/)).toBeVisible();
-  await expect(page.getByText(/7 de 7 comprobaciones solares superadas/)).toBeVisible();
+  await expect(page.getByText(/Cableado y fusible:\s*DC 6 mm² \(20 m, caída 0,51 %\)/)).toBeVisible();
+  await expect(page.getByText(/Fusible por string: 15 A/)).toBeVisible();
+  await expect(page.getByText(/10 de 10 comprobaciones solares superadas/)).toBeVisible();
   await page.screenshot({ path: 'e2e/screenshots/solar-report.png' });
+});
+
+test('checks short-circuit breaking capacity, selectivity and earthing settings', async ({
+  page,
+}) => {
+  await gotoApp(page);
+  await expect(statusPill(page)).toHaveText('Cumple REBT');
+
+  // Prospective Ik above the 6 kA IGA/MCB breaking capacity.
+  await page.getByLabel(/Ik presunta en el origen/).fill('10');
+  await expect(statusPill(page)).toHaveText('No cumple');
+  await statusPill(page).click();
+  await expect(
+    page.getByText(/Poder de corte de 6 kA inferior a la Ik presunta de 10 kA/),
+  ).toBeVisible();
+  await expect(page.getByText(/Poder de corte insuficiente en C1/)).toBeVisible();
+  await page.screenshot({ path: 'e2e/screenshots/protection.png' });
+
+  // Restore Ik and force a PE section failure.
+  await page.getByRole('tab', { name: 'Propiedades' }).click();
+  await page.getByLabel(/Ik presunta en el origen/).fill('4.5');
+  await page.getByLabel(/Conductor de protección principal/).selectOption('2.5');
+  await expect(statusPill(page)).toHaveText('No cumple');
+  await statusPill(page).click();
+  await expect(
+    page.getByText(/Conductor de protección de 2,5 mm² insuficiente/),
+  ).toBeVisible();
+
+  // A 3 kA PIA cannot be used with a 4.5 kA prospective short-circuit current.
+  await page.getByRole('tab', { name: 'Propiedades' }).click();
+  await page.getByLabel(/Conductor de protección principal/).selectOption('10');
+  await expect(statusPill(page)).toHaveText('Cumple REBT');
+  await page.getByRole('button', { name: /^C1 · Alumbrado,/ }).click();
+  await page.getByLabel('Poder de corte').selectOption('3');
+  await expect(statusPill(page)).toHaveText('No cumple');
+  await statusPill(page).click();
+  await expect(page.getByText(/Poder de corte insuficiente en C1/)).toBeVisible();
+  await page.getByRole('button', { name: /Abrir C1 · Alumbrado/ }).first().click();
+  await page.getByLabel('Poder de corte').selectOption('6');
+  await expect(statusPill(page)).toHaveText('Cumple REBT');
+
+  // A high-resistivity TT electrode warns above 37 Ω; TN-S bypasses the rod limit.
+  await page.getByRole('button', { name: 'Cerrar ficha del dispositivo' }).click();
+  await page.getByLabel(/Resistividad del terreno/).fill('500');
+  await expect(statusPill(page)).toHaveText('Con avisos');
+  await page.getByLabel(/Esquema de puesta a tierra/).selectOption('TN-S');
+  await expect(page.getByLabel(/Resistividad del terreno/)).toHaveCount(0);
+  await expect(statusPill(page)).toHaveText('Cumple REBT');
+
+  // The report includes the short-circuit and earthing data.
+  await page.getByRole('tab', { name: 'Memoria' }).click();
+  await expect(page.getByText(/Ik presunta 4,5 kA · mínima al final de circuitos 0,4 kA/)).toBeVisible();
+  await expect(page.getByText(/TN-S \(PE separado\) · PE 10 mm²/)).toBeVisible();
+  await expect(page.locator('.report-sheet')).toContainText('Puesta a tierra');
 });
 
 test('prints labels and opens the project or report from QR deep links', async ({

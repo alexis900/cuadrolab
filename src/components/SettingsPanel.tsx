@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
+import {
+  EARTH_CONTACT_VOLTAGE_LIMIT,
+  EARTHING_SCHEMES,
+  RECOMMENDED_EARTH_RESISTANCE_OHM,
+  estimateEarthResistance,
+} from '../domain/powerSystem';
 import { rowsForEnclosure } from '../domain/rebt';
 import type {
+  EarthingScheme,
   EnclosureModules,
   IkRating,
   InstallationType,
@@ -8,6 +15,7 @@ import type {
   LocationRoom,
   Project,
   ProjectSettingsPatch,
+  Section,
   SupplyLine,
   SupplySystem,
 } from '../domain/types';
@@ -23,6 +31,7 @@ interface SettingsPanelProps {
 }
 
 const INSTALLATIONS: InstallationType[] = ['dwelling', 'commercial', 'industrial'];
+const SECTIONS: Section[] = [1.5, 2.5, 4, 6, 10, 16, 25];
 const ROOMS: LocationRoom[] = [
   'entrance',
   'hall',
@@ -35,8 +44,13 @@ const ROOMS: LocationRoom[] = [
 ];
 
 export function SettingsPanel({ project, onUpdateSettings }: SettingsPanelProps) {
-  const { locale, t } = useI18n();
+  const { locale, t, formatNumber } = useI18n();
   const displayedName = projectDisplayName(project, locale, t);
+  const earthResistance = estimateEarthResistance(
+    project.earthResistivityOhmM,
+    project.earthRodLengthM,
+    project.earthRodCount,
+  );
   const [nameDraft, setNameDraft] = useState(displayedName);
 
   useEffect(() => {
@@ -234,6 +248,115 @@ export function SettingsPanel({ project, onUpdateSettings }: SettingsPanelProps)
             </Field>
           ) : null}
         </div>
+      </section>
+
+      <section className="form-section">
+        <h3 className="form-section-title">{t('settings.protectionSection')}</h3>
+        <div className="field-grid">
+          <Field
+            label={t('settings.supplyShortCircuitKa')}
+            hint={t('settings.supplyShortCircuitHint')}
+          >
+            <NumberInput
+              value={project.supplyShortCircuitKa}
+              min={0.5}
+              max={50}
+              step={0.5}
+              suffix="kA"
+              onChange={(value) => onUpdateSettings({ supplyShortCircuitKa: value })}
+            />
+          </Field>
+
+          <Field
+            label={t('settings.earthingScheme')}
+            hint={t('settings.earthingSchemeHint')}
+            className="field-wide"
+          >
+            <select
+              className="input"
+              value={project.earthingScheme}
+              onChange={(event) =>
+                onUpdateSettings({
+                  earthingScheme: event.target.value as EarthingScheme,
+                })
+              }
+            >
+              {EARTHING_SCHEMES.map((scheme) => (
+                <option key={scheme} value={scheme}>
+                  {t(`earthing.${scheme.toLowerCase()}`)}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label={t('settings.earthConductorSection')}>
+            <select
+              className="input"
+              value={project.earthConductorSection}
+              onChange={(event) =>
+                onUpdateSettings({
+                  earthConductorSection: Number(event.target.value) as Section,
+                })
+              }
+            >
+              {SECTIONS.map((section) => (
+                <option key={section} value={section}>
+                  {formatNumber(section)} mm²
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        {project.earthingScheme === 'TT' ? (
+          <div className="field-grid">
+            <Field label={t('settings.earthResistivity')}>
+              <NumberInput
+                value={project.earthResistivityOhmM}
+                min={5}
+                max={5000}
+                step={5}
+                suffix="Ω·m"
+                onChange={(value) => onUpdateSettings({ earthResistivityOhmM: value })}
+              />
+            </Field>
+            <Field label={t('settings.earthRodLength')}>
+              <NumberInput
+                value={project.earthRodLengthM}
+                min={0.5}
+                max={10}
+                step={0.5}
+                suffix="m"
+                onChange={(value) => onUpdateSettings({ earthRodLengthM: value })}
+              />
+            </Field>
+            <Field label={t('settings.earthRodCount')}>
+              <NumberInput
+                value={project.earthRodCount}
+                min={1}
+                max={20}
+                step={1}
+                onChange={(value) =>
+                  onUpdateSettings({
+                    earthRodCount: Math.max(1, Math.round(value)),
+                  })
+                }
+              />
+            </Field>
+            <Field label={t('settings.earthResistance')}>
+              <output className="input input-static">
+                {formatNumber(earthResistance, { maximumFractionDigits: 1 })} Ω
+              </output>
+            </Field>
+          </div>
+        ) : null}
+
+        <p className="section-hint">
+          {t('settings.earthHint', {
+            recommended: RECOMMENDED_EARTH_RESISTANCE_OHM,
+            voltage: EARTH_CONTACT_VOLTAGE_LIMIT,
+          })}
+        </p>
       </section>
 
       <div className="inline-note">

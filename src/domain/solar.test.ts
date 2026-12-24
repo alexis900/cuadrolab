@@ -38,17 +38,80 @@ describe('solar PV self-consumption engine', () => {
     expect(analysis.annualProductionKwh).toBeCloseTo(3715.2, 3);
     expect(analysis.dailyProductionKwh).toBeCloseTo(10.1786, 3);
     expect(analysis.annualConsumptionKwh).toBe(3650);
-    expect(analysis.counts).toEqual({ pass: 7, warn: 0, fail: 0, total: 7 });
+    expect(analysis.dcDesignCurrent).toBeCloseTo(14.25, 5);
+    expect(analysis.dcAmpacity).toBe(54);
+    expect(analysis.dcVoltageDropPercent).toBeCloseTo(0.5079, 3);
+    expect(analysis.dcCableOk).toBe(true);
+    expect(analysis.dcFuseMinA).toBeCloseTo(14.25, 5);
+    expect(analysis.dcFuseMaxA).toBeCloseTo(27.36, 5);
+    expect(analysis.acCurrent).toBeCloseTo(13.0435, 3);
+    expect(analysis.acDesignCurrent).toBeCloseTo(16.3043, 3);
+    expect(analysis.acAmpacity).toBe(27);
+    expect(analysis.acVoltageDropPercent).toBeCloseTo(0.7596, 3);
+    expect(analysis.acCableOk).toBe(true);
+    expect(analysis.counts).toEqual({ pass: 10, warn: 0, fail: 0, total: 10 });
     expect(analysis.status).toBe('pass');
     expect(analysis.checks.map((item) => item.id)).toEqual([
       'solar.vocCold',
       'solar.mppVoltage',
       'solar.inputCurrent',
+      'solar.dcCable',
+      'solar.dcFuse',
+      'solar.acCable',
       'solar.dcAcRatio',
       'solar.dcProtections',
       'solar.acProtections',
       'solar.gridMode',
     ]);
+  });
+
+  it('checks DC and AC cable ampacity and voltage drop', () => {
+    const dcFail = analyzeSolar(enabledConfig({ dcCableSection: 1.5, dcCableLengthM: 100 }));
+    expect(dcFail.dcVoltageDropPercent).toBeGreaterThan(1.5);
+    expect(dcFail.checks.find((item) => item.id === 'solar.dcCable')?.status).toBe('fail');
+    expect(dcFail.status).toBe('fail');
+
+    const dcAmpacity = analyzeSolar(
+      enabledConfig({
+        moduleIsc: 25,
+        moduleImp: 22,
+        dcCableSection: 1.5,
+        dcCableLengthM: 1,
+      }),
+    );
+    expect(dcAmpacity.dcDesignCurrent).toBeCloseTo(31.25, 4);
+    expect(dcAmpacity.dcVoltageDropPercent).toBeLessThan(1.5);
+    expect(dcAmpacity.checks.find((item) => item.id === 'solar.dcCable')?.status).toBe('fail');
+
+    const acFail = analyzeSolar(enabledConfig({ acCableSection: 1.5, acCableLengthM: 50 }));
+    expect(acFail.acVoltageDropPercent).toBeGreaterThan(1.5);
+    expect(acFail.checks.find((item) => item.id === 'solar.acCable')?.status).toBe('fail');
+    expect(acFail.acCableOk).toBe(false);
+    expect(acFail.status).toBe('fail');
+  });
+
+  it('sizes the per-string DC fuse and requires it from three parallel strings', () => {
+    const under = analyzeSolar(enabledConfig({ dcFuseRatingA: 5 }));
+    const underCheck = under.checks.find((item) => item.id === 'solar.dcFuse');
+    expect(underCheck?.status).toBe('fail');
+    expect(underCheck?.variant).toBeUndefined();
+    expect(under.status).toBe('fail');
+
+    const missing = analyzeSolar(enabledConfig({ strings: 3, dcFuseRatingA: 0 }));
+    const missingCheck = missing.checks.find((item) => item.id === 'solar.dcFuse');
+    expect(missingCheck?.status).toBe('fail');
+    expect(missingCheck?.variant).toBe('Missing');
+    expect(missing.status).toBe('fail');
+
+    const optional = analyzeSolar(enabledConfig({ strings: 2, dcFuseRatingA: 0 }));
+    const optionalCheck = optional.checks.find((item) => item.id === 'solar.dcFuse');
+    expect(optionalCheck?.status).toBe('pass');
+    expect(optionalCheck?.variant).toBe('NotRequired');
+
+    const oversized = analyzeSolar(enabledConfig({ dcFuseRatingA: 100 }));
+    const oversizedCheck = oversized.checks.find((item) => item.id === 'solar.dcFuse');
+    expect(oversizedCheck?.status).toBe('warn');
+    expect(oversized.status).toBe('warn');
   });
 
   it('keeps hourly and annual energy balances coherent', () => {
@@ -213,13 +276,17 @@ describe('solar PV self-consumption engine', () => {
       enabledConfig(),
       enabledConfig({ modulesPerString: 22, dcProtections: false, maxInputCurrent: 8 }),
       enabledConfig({ mode: 'no-surplus', inverterAcKw: 1.5 }),
+      enabledConfig({ strings: 3, dcFuseRatingA: 0, dcCableSection: 1.5, dcCableLengthM: 80 }),
+      enabledConfig({ strings: 2, dcFuseRatingA: 0 }),
+      enabledConfig({ dcFuseRatingA: 100, acCableSection: 1.5, acCableLengthM: 40 }),
+      enabledConfig({ dcFuseRatingA: 5 }),
     ];
     const locales: Locale[] = ['es', 'en'];
     for (const scenario of scenarios) {
       for (const item of analyzeSolar(scenario).checks) {
         for (const locale of locales) {
           const titleKey = `checks.${item.id}.title`;
-          const messageKey = `checks.${item.id}.${item.status}`;
+          const messageKey = `checks.${item.id}.${item.status}${item.variant ?? ''}`;
           expect(hasTranslation(locale, titleKey), titleKey).toBe(true);
           expect(hasTranslation(locale, messageKey), messageKey).toBe(true);
           const title = translate(locale, titleKey, item.params);

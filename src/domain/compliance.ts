@@ -8,6 +8,13 @@ import {
   usedModules,
 } from './calc';
 import {
+  EARTH_CONTACT_VOLTAGE_LIMIT,
+  RECOMMENDED_EARTH_RESISTANCE_OHM,
+  analyzeShortCircuit,
+  estimateEarthResistance,
+  peSectionForPhase,
+} from './powerSystem';
+import {
   CHECK_STANDARDS,
   DWELLING_MIN_IGA,
   DWELLING_MIN_POWER,
@@ -84,6 +91,12 @@ export function analyzeProject(project: Project): Analysis {
   const used = usedModules(project);
   const free = freeModules(project);
   const isDwelling = project.installation === 'dwelling';
+  const shortCircuit = analyzeShortCircuit(project);
+  const earthResistance = estimateEarthResistance(
+    project.earthResistivityOhmM,
+    project.earthRodLengthM,
+    project.earthRodCount,
+  );
 
   const checks: CheckResult[] = [];
   const add = (draft: CheckDraft): void => {
@@ -139,12 +152,17 @@ export function analyzeProject(project: Project): Analysis {
       deviceIds: [iga.id],
     });
 
+    const requiredBreaking = Math.max(MIN_BREAKING_CAPACITY, project.supplyShortCircuitKa);
     add({
       id: 'iga.breakingCapacity',
       category: 'panel',
-      status: iga.breakingCapacity + EPSILON < MIN_BREAKING_CAPACITY ? 'fail' : 'pass',
+      status: iga.breakingCapacity + EPSILON < requiredBreaking ? 'fail' : 'pass',
       standard: CHECK_STANDARDS.igaBreaking,
-      params: { value: iga.breakingCapacity, minimum: MIN_BREAKING_CAPACITY },
+      params: {
+        value: iga.breakingCapacity,
+        minimum: MIN_BREAKING_CAPACITY,
+        ik: project.supplyShortCircuitKa,
+      },
       deviceIds: [iga.id],
     });
   }
@@ -310,6 +328,95 @@ export function analyzeProject(project: Project): Analysis {
       status: total + 0.01 < minimum ? 'fail' : 'pass',
       standard: CHECK_STANDARDS.dwellingPower,
       params: { total, min: minimum, grade: `@grades.${project.grade}` },
+    });
+  }
+
+  /* ------------------------------------------------- Short-circuit checks */
+
+  if (mcbs.length > 0) {
+    const offending = mcbs.filter(
+      (mcb) => mcb.breakingCapacity + EPSILON < project.supplyShortCircuitKa,
+    );
+    if (offending.length > 0) {
+      add({
+        id: 'shortCircuit.mcbBreaking',
+        category: 'panel',
+        status: 'fail',
+        standard: CHECK_STANDARDS.mcbBreaking,
+        params: {
+          circuits: mcbCodes(offending),
+          minBreaking: Math.min(...offending.map((mcb) => mcb.breakingCapacity)),
+          ik: project.supplyShortCircuitKa,
+        },
+        deviceIds: offending.map((mcb) => mcb.id),
+      });
+    } else {
+      add({
+        id: 'shortCircuit.mcbBreaking',
+        category: 'panel',
+        status: 'pass',
+        standard: CHECK_STANDARDS.mcbBreaking,
+        params: {
+          count: mcbs.length,
+          minBreaking: Math.min(...mcbs.map((mcb) => mcb.breakingCapacity)),
+          ik: project.supplyShortCircuitKa,
+        },
+      });
+    }
+  }
+
+  if (circuits.length > 0) {
+    const failures = shortCircuit.magneticFailures;
+    if (failures.length > 0) {
+      const worst = failures.reduce((currentWorst, item) =>
+        item.ikEndKa < currentWorst.ikEndKa ? item : currentWorst,
+      );
+      add({
+        id: 'shortCircuit.magneticTrip',
+        category: 'panel',
+        status: 'warn',
+        standard: CHECK_STANDARDS.magneticTrip,
+        params: {
+          circuits: failures.map((item) => item.code),
+          minIk: Math.round(worst.ikEndKa * 100) / 100,
+          minThreshold: Math.min(...failures.map((item) => item.magneticThresholdA)),
+        },
+        deviceIds: failures.map((item) => item.deviceId),
+      });
+    } else {
+      const worst = shortCircuit.circuits.reduce((currentWorst, item) =>
+        item.ikEndKa < currentWorst.ikEndKa ? item : currentWorst,
+      );
+      add({
+        id: 'shortCircuit.magneticTrip',
+        category: 'panel',
+        status: 'pass',
+        standard: CHECK_STANDARDS.magneticTrip,
+        params: {
+          minIk: Math.round(worst.ikEndKa * 100) / 100,
+          minCode: worst.code,
+          minThreshold: worst.magneticThresholdA,
+        },
+      });
+    }
+  }
+
+  if (iga && mcbs.length > 0) {
+    const maxMcb = Math.max(...mcbs.map((mcb) => mcb.rating));
+    const maxMcbEntry = mcbs.find((mcb) => mcb.rating === maxMcb);
+    const selective = iga.rating + EPSILON >= maxMcb;
+    add({
+      id: 'shortCircuit.selectivity',
+      category: 'panel',
+      status: selective ? 'pass' : 'warn',
+      standard: CHECK_STANDARDS.selectivity,
+      params: {
+        iga: iga.rating,
+        maxMcb,
+        code: maxMcbEntry?.code ?? '',
+        ratio: Math.round((iga.rating / Math.max(1, maxMcb)) * 100) / 100,
+        recommended: 1.6,
+      },
     });
   }
 
@@ -537,6 +644,108 @@ export function analyzeProject(project: Project): Analysis {
       standard: CHECK_STANDARDS.enclosureLocation,
       params: { room: `@rooms.${project.room}` },
     });
+  }
+
+  /* -------------------------------------------------------------- Earthing */
+
+  if (circuits.length === 0) {
+    add({
+      id: 'earthing.conductor',
+      category: 'earthing',
+      status: 'pass',
+      standard: CHECK_STANDARDS.earthingConductor,
+      variant: 'Empty',
+      params: { section: project.earthConductorSection },
+    });
+  } else {
+    const maxPhaseSection = Math.max(
+      ...circuits.map((circuit) => circuit.section),
+    ) as CircuitCalculation['section'];
+    const required = peSectionForPhase(maxPhaseSection);
+    add({
+      id: 'earthing.conductor',
+      category: 'earthing',
+      status: project.earthConductorSection + EPSILON >= required ? 'pass' : 'fail',
+      standard: CHECK_STANDARDS.earthingConductor,
+      params: {
+        section: project.earthConductorSection,
+        required,
+        maxPhaseSection,
+      },
+    });
+  }
+
+  const roundedEarthResistance = Math.round(earthResistance * 10) / 10;
+  if (project.earthingScheme !== 'TT') {
+    add({
+      id: 'earthing.electrode',
+      category: 'earthing',
+      status: 'pass',
+      standard: CHECK_STANDARDS.earthingElectrode,
+      variant: 'TN',
+      params: {
+        scheme: `@earthing.${project.earthingScheme.toLowerCase()}`,
+        resistance: roundedEarthResistance,
+        recommended: RECOMMENDED_EARTH_RESISTANCE_OHM,
+      },
+    });
+    add({
+      id: 'earthing.coordination',
+      category: 'earthing',
+      status: 'pass',
+      standard: CHECK_STANDARDS.earthingCoordination,
+      variant: 'TN',
+      params: {
+        scheme: `@earthing.${project.earthingScheme.toLowerCase()}`,
+        resistance: roundedEarthResistance,
+      },
+    });
+  } else {
+    add({
+      id: 'earthing.electrode',
+      category: 'earthing',
+      status:
+        earthResistance <= RECOMMENDED_EARTH_RESISTANCE_OHM + EPSILON ? 'pass' : 'warn',
+      standard: CHECK_STANDARDS.earthingElectrode,
+      params: {
+        resistance: roundedEarthResistance,
+        recommended: RECOMMENDED_EARTH_RESISTANCE_OHM,
+        rods: project.earthRodCount,
+        length: project.earthRodLengthM,
+        resistivity: project.earthResistivityOhmM,
+      },
+    });
+
+    if (rcds.length === 0) {
+      add({
+        id: 'earthing.coordination',
+        category: 'earthing',
+        status: 'fail',
+        standard: CHECK_STANDARDS.earthingCoordination,
+        variant: 'NoRcd',
+        params: {
+          resistance: roundedEarthResistance,
+          limitVoltage: EARTH_CONTACT_VOLTAGE_LIMIT,
+        },
+      });
+    } else {
+      const sensitivity = Math.max(...rcds.map((rcd) => rcd.sensitivity));
+      const voltage = earthResistance * (sensitivity / 1000);
+      const limitOhm = EARTH_CONTACT_VOLTAGE_LIMIT / (sensitivity / 1000);
+      add({
+        id: 'earthing.coordination',
+        category: 'earthing',
+        status: voltage <= EARTH_CONTACT_VOLTAGE_LIMIT + EPSILON ? 'pass' : 'fail',
+        standard: CHECK_STANDARDS.earthingCoordination,
+        params: {
+          resistance: roundedEarthResistance,
+          sensitivity,
+          voltage: Math.round(voltage * 10) / 10,
+          limitVoltage: EARTH_CONTACT_VOLTAGE_LIMIT,
+          limitOhm: Math.round(limitOhm),
+        },
+      });
+    }
   }
 
   /* -------------------------------------------------------------- Practice */

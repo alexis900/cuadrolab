@@ -224,6 +224,23 @@ export const es = {
   'settings.heightHintLocal': 'En local o industria: al menos 1 m (ITC-BT-17 §1.1).',
   'settings.room': 'Ubicación del cuadro',
   'settings.locationSection': 'Ubicación',
+  'settings.protectionSection': 'Cortocircuito y puesta a tierra',
+  'settings.supplyShortCircuitKa': 'Ik presunta en el origen',
+  'settings.supplyShortCircuitHint':
+    'Intensidad de cortocircuito presunta en el punto de entrega (ITC-BT-22).',
+  'settings.earthingScheme': 'Esquema de puesta a tierra',
+  'settings.earthingSchemeHint':
+    'TT: pica y diferencial; TN-S: conductor de protección y bucle de defecto (ITC-BT-08).',
+  'settings.earthConductorSection': 'Conductor de protección principal',
+  'settings.earthResistivity': 'Resistividad del terreno (ρ)',
+  'settings.earthRodLength': 'Longitud de cada pica',
+  'settings.earthRodCount': 'Número de picas',
+  'settings.earthResistance': 'Resistencia estimada de tierra',
+  'settings.earthHint':
+    'Estimación orientativa con picas verticales de 16 mm de diámetro. Se recomienda ≤ {recommended} Ω y cumplir Ra × IΔn ≤ {voltage} V con los diferenciales instalados.',
+
+  'earthing.tt': 'TT (pica + diferencial)',
+  'earthing.tn-s': 'TN-S (PE separado)',
 
   'field.label': 'Designación',
   'field.code': 'Código del circuito',
@@ -304,10 +321,11 @@ export const es = {
   'rebt.issuesCount': 'Incidencias: {count}',
   'rebt.disclaimer':
     'Comprobación orientativa basada en el RD 842/2002 (REBT). No sustituye el proyecto técnico ni la certificación de un instalador autorizado.',
-  'rebt.scope': 'Alcance: ITC-BT-17, 19, 22, 23, 24 y 25.',
+  'rebt.scope': 'Alcance: ITC-BT-08, 17, 18, 19, 22, 23, 24 y 25.',
   'rebt.category.panel': 'Cuadro y protecciones generales',
   'rebt.category.circuits': 'Circuitos',
   'rebt.category.enclosure': 'Envolvente y ubicación',
+  'rebt.category.earthing': 'Puesta a tierra',
   'rebt.category.practice': 'Buenas prácticas',
   'rebt.issuesTitle': 'Incidencias',
   'rebt.noIssues': 'Sin incidencias: todas las comprobaciones superadas.',
@@ -326,9 +344,24 @@ export const es = {
     'IGA de {rating} A insuficiente: se requieren al menos {required} A (demanda calculada: {demand} A).',
   'checks.iga.breakingCapacity.title': 'Poder de corte del IGA',
   'checks.iga.breakingCapacity.pass':
-    'Poder de corte de {value} kA: cumple el mínimo de {minimum} kA.',
+    'Poder de corte de {value} kA: cubre la Ik presunta de {ik} kA en el origen (mínimo exigido: {minimum} kA).',
   'checks.iga.breakingCapacity.fail':
-    'Poder de corte de {value} kA inferior al mínimo de {minimum} kA exigido en viviendas.',
+    'Poder de corte de {value} kA inferior a la Ik presunta de {ik} kA en el origen (mínimo exigido: {minimum} kA). Instala un IGA de mayor poder de corte.',
+  'checks.shortCircuit.mcbBreaking.title': 'Poder de corte de los PIAs',
+  'checks.shortCircuit.mcbBreaking.pass':
+    'Los {count} PIAs tienen poder de corte suficiente (mínimo {minBreaking} kA ≥ Ik {ik} kA).',
+  'checks.shortCircuit.mcbBreaking.fail':
+    'Poder de corte insuficiente en {circuits}: {minBreaking} kA < Ik {ik} kA. Sustituye los PIAs por modelos de mayor poder de corte.',
+  'checks.shortCircuit.magneticTrip.title': 'Disparo magnético por cortocircuito',
+  'checks.shortCircuit.magneticTrip.pass':
+    'Cortocircuito suficiente al final de los circuitos: mínimo {minIk} kA en {minCode} frente a {minThreshold} A de umbral magnético.',
+  'checks.shortCircuit.magneticTrip.warn':
+    'El cortocircuito al final de {circuits} no asegura el disparo magnético: {minIk} kA < {minThreshold} A. Acorta los tramos o aumenta la sección (en TT, el diferencial cubre el defecto a tierra).',
+  'checks.shortCircuit.selectivity.title': 'Selectividad IGA–PIA–diferencial',
+  'checks.shortCircuit.selectivity.pass':
+    'Coordinación IGA–PIA: IGA de {iga} A frente al PIA mayor de {maxMcb} A ({code}), relación {ratio}. Para selectividad total se recomienda ≥ {recommended} y curvas coordinadas con los diferenciales según el fabricante.',
+  'checks.shortCircuit.selectivity.warn':
+    'Posible falta de selectividad IGA–PIA: el PIA de {maxMcb} A iguala o supera al IGA de {iga} A. Coordina curvas IGA–PIA–diferencial según el fabricante.',
   'checks.rcd.present.title': 'Protección diferencial',
   'checks.rcd.present.pass': 'Protección diferencial instalada ({count}).',
   'checks.rcd.present.fail': 'Falta el interruptor diferencial.',
@@ -437,6 +470,29 @@ export const es = {
     'Reserva de {free} módulos libres (mínimo recomendado: {min}).',
   'checks.enclosure.reserve.warn':
     'Solo quedan {free} módulos libres. Se recomienda reservar al menos {min} módulos para ampliaciones.',
+  'checks.earthing.conductor.title': 'Sección del conductor de protección',
+  'checks.earthing.conductor.pass':
+    'Conductor de protección de {section} mm²: cumple los {required} mm² exigidos para la mayor fase de {maxPhaseSection} mm² (ITC-BT-18).',
+  'checks.earthing.conductor.passEmpty':
+    'Conductor de protección principal de {section} mm² previsto; aún no hay circuitos.',
+  'checks.earthing.conductor.fail':
+    'Conductor de protección de {section} mm² insuficiente: para la mayor fase de {maxPhaseSection} mm² se requieren {required} mm² (ITC-BT-18 Tabla 1).',
+  'checks.earthing.electrode.title': 'Pica y resistencia de tierra',
+  'checks.earthing.electrode.pass':
+    'Resistencia estimada de la puesta a tierra: {resistance} Ω (picas: {rods} × {length} m; ρ = {resistivity} Ω·m) ≤ {recommended} Ω recomendados.',
+  'checks.earthing.electrode.warn':
+    'Resistencia estimada de la puesta a tierra: {resistance} Ω (picas: {rods} × {length} m; ρ = {resistivity} Ω·m), por encima de los {recommended} Ω recomendados. Añade picas, aumenta su longitud o mejora el terreno.',
+  'checks.earthing.electrode.passTN':
+    'Esquema {scheme}: la protección frente a defectos se basa en la impedancia del bucle; la resistencia de pica estimada ({resistance} Ω) no condiciona el disparo.',
+  'checks.earthing.coordination.title': 'Coordinación diferencial–puesta a tierra',
+  'checks.earthing.coordination.pass':
+    'Coordinación TT: {resistance} Ω × {sensitivity} mA = {voltage} V ≤ {limitVoltage} V (límite de Ra: {limitOhm} Ω).',
+  'checks.earthing.coordination.fail':
+    'Coordinación TT insuficiente: {resistance} Ω × {sensitivity} mA = {voltage} V supera {limitVoltage} V. Reduce la resistencia de tierra (máx. {limitOhm} Ω para {sensitivity} mA) o instala diferenciales de mayor sensibilidad.',
+  'checks.earthing.coordination.failNoRcd':
+    'Esquema TT sin diferencial: la protección frente a contactos indirectos exige un diferencial que cumpla Ra × IΔn ≤ {limitVoltage} V (R estimada: {resistance} Ω).',
+  'checks.earthing.coordination.passTN':
+    'Esquema {scheme}: la protección frente a contactos indirectos depende de la impedancia del bucle de defecto; mantén el diferencial de 30 mA como protección adicional.',
 
   'rebt.sim.sheetTitle': 'Esquema unifilar',
   'rebt.sim.incoming': 'Acometida {line}',
@@ -663,6 +719,7 @@ export const es = {
   'solar.config.inverter': 'Inversor',
   'solar.config.site': 'Ubicación y consumo',
   'solar.config.grid': 'Conexión y protecciones',
+  'solar.config.cabling': 'Cableado y fusible DC',
   'solar.config.field.modulesPerString': 'Paneles en serie',
   'solar.config.field.strings': 'Strings en paralelo',
   'solar.config.field.moduleWatts': 'Potencia del panel',
@@ -688,6 +745,24 @@ export const es = {
   'solar.config.field.investmentEur': 'Inversión orientativa',
   'solar.config.field.dcProtections': 'Seccionador y DPS DC',
   'solar.config.field.acProtections': 'Protección AC y anti-islanding',
+  'solar.config.field.dcCableSection': 'Sección del cable DC',
+  'solar.config.field.dcCableLengthM': 'Longitud DC (ida)',
+  'solar.config.field.dcFuseRatingA': 'Fusible por string',
+  'solar.config.field.dcFuseHint': '0 = sin fusible',
+  'solar.config.field.acCableSection': 'Sección del cable AC',
+  'solar.config.field.acCableLengthM': 'Longitud AC',
+  'solar.section.cabling': 'Cableado DC / AC y fusible',
+  'solar.cabling.dc': 'Tramo DC (string → inversor)',
+  'solar.cabling.ac': 'Tramo AC (inversor → cuadro)',
+  'solar.cabling.ampacity': '{design} A de diseño ≤ {ampacity} A admisibles',
+  'solar.cabling.acCurrent': 'Salida del inversor: {current} A',
+  'solar.cabling.drop': 'Caída {drop} % (máx. {max} %)',
+  'solar.cabling.fuse': 'Fusible por string',
+  'solar.cabling.fuseValue': '{fuse} A · rango {min}–{max} A',
+  'solar.cabling.fuseNone': 'Sin fusible · rango {min}–{max} A',
+  'solar.cabling.fuseNote': 'Strings en paralelo: {strings}',
+  'solar.cabling.fuseRequired': 'Obligatorio con 3 o más strings',
+  'solar.cabling.fuseOptional': 'Opcional con 1–2 strings',
   'solar.zoneOption': '{zone} · {yield} kWh/kWp·año',
   'solar.zones.madrid': 'Madrid',
   'solar.zones.seville': 'Sevilla',
@@ -718,6 +793,27 @@ export const es = {
     'Imp del módulo: {value} A ≤ {max} A de entrada del inversor (Isc: {isc} A).',
   'checks.solar.inputCurrent.fail':
     'Imp del módulo: {value} A supera los {max} A de entrada del inversor.',
+  'checks.solar.dcCable.title': 'Cable DC del string',
+  'checks.solar.dcCable.pass':
+    'Cable DC de {section} mm² y {length} m: admite {ampacity} A (diseño {design} A) y caída de {drop} % (máx. {maxDrop} %).',
+  'checks.solar.dcCable.fail':
+    'Cable DC de {section} mm² y {length} m insuficiente: admite {ampacity} A frente a {design} A de diseño o caída de {drop} % > {maxDrop} %. Aumenta la sección o acorta el tramo.',
+  'checks.solar.dcFuse.title': 'Fusible DC por string',
+  'checks.solar.dcFuse.pass':
+    'Fusible DC de {fuse} A: dentro del rango orientativo {min}–{max} A (1,25–2,4 × Isc = {isc} A).',
+  'checks.solar.dcFuse.passNotRequired':
+    'Sin fusible por string: con menos de 3 strings en paralelo no es obligatorio; se mantiene la protección con seccionador y DPS DC.',
+  'checks.solar.dcFuse.fail':
+    'Fusible DC de {fuse} A insuficiente: el mínimo orientativo es {min} A (1,25 × Isc = {isc} A).',
+  'checks.solar.dcFuse.failMissing':
+    'Falta fusible por string: con {strings} strings en paralelo es necesario un fusible de {min}–{max} A.',
+  'checks.solar.dcFuse.warn':
+    'Fusible DC de {fuse} A sobredimensionado: el máximo orientativo es {max} A (2,4 × Isc = {isc} A).',
+  'checks.solar.acCable.title': 'Cable AC del inversor',
+  'checks.solar.acCable.pass':
+    'Cable AC de {section} mm² y {length} m: admite {ampacity} A (salida del inversor {current} A; diseño {design} A) y caída de {drop} % (máx. {maxDrop} %).',
+  'checks.solar.acCable.fail':
+    'Cable AC de {section} mm² y {length} m insuficiente: admite {ampacity} A frente a {design} A de diseño o caída de {drop} % > {maxDrop} %. Aumenta la sección o acorta el tramo.',
   'checks.solar.dcAcRatio.title': 'Ratio DC/AC',
   'checks.solar.dcAcRatio.pass':
     'Ratio DC/AC de {ratio} ({kwp} kWp / {inverter} kW): dentro de {min}–{max}.',
@@ -749,6 +845,17 @@ export const es = {
   'report.solar.config': 'Configuración FV',
   'report.solar.configValue':
     '{count} paneles de {watts} Wp ({kwp} kWp) · {perString} en serie × {strings} en paralelo · inversor {inverter} kW · {zone} · {orientation} · {tilt}°',
+  'report.solar.cabling': 'Cableado y fusible',
+  'report.solar.cablingValue':
+    'DC {dcSection} mm² ({dcLength} m, caída {dcDrop} %) · AC {acSection} mm² ({acLength} m, caída {acDrop} %)',
+  'report.solar.fuseLabel': 'Fusible por string',
+  'report.solar.fuseValue': '{fuse} A',
+  'report.solar.fuseNone': 'sin fusible',
+  'report.shortCircuit': 'Cortocircuito en el origen',
+  'report.shortCircuitValue':
+    'Ik presunta {ik} kA · mínima al final de circuitos {minIk} kA',
+  'report.earthing': 'Puesta a tierra',
+  'report.earthingValue': '{scheme} · PE {section} mm² · R estimada {resistance} Ω',
 
   'report.kicker': 'Memoria de prototipado',
   'report.title': 'Memoria técnica del cuadro eléctrico',
@@ -910,8 +1017,10 @@ export const es = {
     'ITC-BT-17 · dispositivos generales de mando y protección, ubicación, IP/IK y poder de corte.',
   'help.scope19':
     'ITC-BT-19 · secciones, intensidades admisibles y caídas de tensión (3 % alumbrado / 5 % otros usos).',
+  'help.scope18':
+    'ITC-BT-08 / ITC-BT-18 · esquemas de puesta a tierra, conductor de protección y picas.',
   'help.scope22':
-    'ITC-BT-22 · protección contra sobrecargas y cortocircuitos (Ib ≤ In ≤ Iz).',
+    'ITC-BT-22 · protección contra sobrecargas y cortocircuitos (Ib ≤ In ≤ Iz), poder de corte, disparo magnético y selectividad.',
   'help.scope23':
     'ITC-BT-23 · protección contra sobretensiones; DPS necesario con acometida aérea.',
   'help.scope24':

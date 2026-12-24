@@ -84,8 +84,8 @@ describe('CuadroLab application', () => {
 
     await user.click(headerStatus());
     expect(screen.getByText('No cumple el REBT')).toBeInTheDocument();
-    // 22 of 25 checks still pass: overload, voltage drop and IGA rating fail.
-    expect(screen.getByText('88%')).toBeInTheDocument();
+    // 28 of 31 checks still pass: overload, voltage drop and IGA rating fail.
+    expect(screen.getByText('90%')).toBeInTheDocument();
     expect(
       screen.getByText(/La intensidad de cálculo supera el calibre del PIA en C1/),
     ).toBeInTheDocument();
@@ -389,13 +389,27 @@ describe('CuadroLab application', () => {
     expect(await screen.findByText('Diseño solar conforme')).toBeInTheDocument();
     expect(screen.getByText('2,7 kWp')).toBeInTheDocument();
     expect(screen.getByText('3715 kWh')).toBeInTheDocument();
-    expect(screen.getByText('7 de 7 comprobaciones solares superadas')).toBeInTheDocument();
+    expect(screen.getByText('10 de 10 comprobaciones solares superadas')).toBeInTheDocument();
     expect(
       screen.getByRole('img', { name: 'Perfil horario de generación solar y consumo' }),
     ).toBeInTheDocument();
     expect(screen.getAllByText('Generador FV').length).toBeGreaterThan(0);
     expect(screen.getByText('Seccionador + DPS DC')).toBeInTheDocument();
     expect(screen.getByText('Protección AC + anti-islanding')).toBeInTheDocument();
+    expect(screen.getByText('Cableado DC / AC y fusible')).toBeInTheDocument();
+    expect(screen.getByText(/14,3 A de diseño ≤ 54 A admisibles/)).toBeInTheDocument();
+    expect(screen.getByText(/Salida del inversor: 13 A/)).toBeInTheDocument();
+    expect(screen.getByText(/15 A · rango 14,3–27,4 A/)).toBeInTheDocument();
+
+    // A long AC run exceeds the 1.5 % drop limit of the inverter cable.
+    const acLength = screen.getByLabelText(/Longitud AC/);
+    fireEvent.change(acLength, { target: { value: '50' } });
+    expect(
+      await screen.findByText(/Cable AC de 4 mm² y 50 m insuficiente/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Revisar diseño solar')).toBeInTheDocument();
+    fireEvent.change(acLength, { target: { value: '15' } });
+    await waitFor(() => expect(screen.getByText('Diseño solar conforme')).toBeInTheDocument());
 
     // String with 22 panels exceeds the 1,000 V inverter limit at cold temperature.
     const panelsPerString = screen.getByLabelText('Paneles en serie');
@@ -404,7 +418,7 @@ describe('CuadroLab application', () => {
     expect(
       screen.getByText(/supera los 1000 V máximos del inversor/),
     ).toBeInTheDocument();
-    expect(screen.getByText('4 de 7 comprobaciones solares superadas')).toBeInTheDocument();
+    expect(screen.getByText('7 de 10 comprobaciones solares superadas')).toBeInTheDocument();
 
     // Missing DC protections also fail; undo restores the previous value.
     fireEvent.click(screen.getByLabelText('Seccionador y DPS DC'));
@@ -414,6 +428,50 @@ describe('CuadroLab application', () => {
       expect(screen.getByLabelText('Seccionador y DPS DC')).toBeChecked(),
     );
     expect(screen.queryByText(/Faltan protecciones DC/)).toBeNull();
+  });
+
+  it('updates short-circuit, earthing and protection settings live', async () => {
+    const { user } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+
+    const ikInput = screen.getByLabelText(/Ik presunta en el origen/);
+    fireEvent.change(ikInput, { target: { value: '10' } });
+    await waitFor(() => expect(headerStatus()).toHaveTextContent('No cumple'));
+
+    await user.click(headerStatus());
+    expect(
+      screen.getByText(/Poder de corte de 6 kA inferior a la Ik presunta de 10 kA/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Poder de corte insuficiente en C1/)).toBeInTheDocument();
+    expect(screen.getByText('Puesta a tierra')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Propiedades' }));
+    fireEvent.change(screen.getByLabelText(/Conductor de protección principal/), {
+      target: { value: '2.5' },
+    });
+    await waitFor(() => expect(headerStatus()).toHaveTextContent('No cumple'));
+    await user.click(headerStatus());
+    expect(
+      screen.getByText(/Conductor de protección de 2,5 mm² insuficiente/),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Propiedades' }));
+    fireEvent.change(screen.getByLabelText(/Conductor de protección principal/), {
+      target: { value: '10' },
+    });
+    fireEvent.change(screen.getByLabelText(/Ik presunta en el origen/), {
+      target: { value: '4.5' },
+    });
+    await waitFor(() => expect(headerStatus()).toHaveTextContent('Cumple REBT'));
+
+    // TN-S keeps the checks green even with a high electrode resistance.
+    fireEvent.change(screen.getByLabelText(/Esquema de puesta a tierra/), {
+      target: { value: 'TN-S' },
+    });
+    expect(screen.queryByLabelText(/Resistividad del terreno/)).toBeNull();
+    expect(headerStatus()).toHaveTextContent('Cumple REBT');
+    await user.click(headerStatus());
+    expect(screen.getAllByText(/Esquema TN-S/).length).toBe(2);
   });
 
   it('renders the single-line diagram and the report', async () => {
@@ -429,7 +487,7 @@ describe('CuadroLab application', () => {
       screen.getByRole('heading', { name: 'Memoria técnica del cuadro eléctrico' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Imprimir / PDF' })).toBeInTheDocument();
-    expect(screen.getByText(/25 de 25 comprobaciones superadas/)).toBeInTheDocument();
+    expect(screen.getByText(/31 de 31 comprobaciones superadas/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Relación de materiales/ })).toBeInTheDocument();
   });
 });
