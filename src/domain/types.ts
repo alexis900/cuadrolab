@@ -94,6 +94,55 @@ export interface ProjectSimulation {
   switches: Record<string, SwitchState>;
 }
 
+export type SolarZoneId =
+  | 'madrid'
+  | 'seville'
+  | 'valencia'
+  | 'granada'
+  | 'bilbao'
+  | 'corunna';
+export type SolarOrientationId =
+  | 'south'
+  | 'southeast'
+  | 'southwest'
+  | 'east'
+  | 'west'
+  | 'northeast'
+  | 'northwest'
+  | 'north';
+export type SelfConsumptionMode = 'no-surplus' | 'surplus';
+
+/** Grid-connected PV self-consumption configuration stored per project. */
+export interface SolarConfig {
+  enabled: boolean;
+  modulesPerString: number;
+  strings: number;
+  moduleWatts: number;
+  moduleVoc: number;
+  moduleVmp: number;
+  moduleIsc: number;
+  moduleImp: number;
+  /** Voc temperature coefficient in %/°C (negative value). */
+  tempCoeffVocPercent: number;
+  minCellTempC: number;
+  inverterAcKw: number;
+  maxDcVoltage: number;
+  mppMin: number;
+  mppMax: number;
+  maxInputCurrent: number;
+  zone: SolarZoneId;
+  orientation: SolarOrientationId;
+  tiltDegrees: number;
+  systemLossPercent: number;
+  mode: SelfConsumptionMode;
+  dailyConsumptionKwh: number;
+  electricityPrice: number;
+  surplusPrice: number;
+  investmentEur: number;
+  dcProtections: boolean;
+  acProtections: boolean;
+}
+
 /**
  * Load-simulator scenario stored per project. Missing entries fall back to the
  * circuit design power and to "connected".
@@ -124,6 +173,7 @@ export interface Project {
   devices: Device[];
   simulation: ProjectSimulation;
   loadSimulation: LoadSimulationState;
+  solar: SolarConfig;
 }
 
 export type ProjectSettingsPatch = Partial<

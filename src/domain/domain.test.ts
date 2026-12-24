@@ -330,11 +330,14 @@ describe('REBT compliance engine', () => {
   it('covers every template with the expected number of checks', () => {
     expect(TEMPLATES.map((template) => template.id)).toEqual([
       'elevated',
+      'elevated-solar',
       'basic',
       'commercial',
       'blank',
     ]);
     expect(analyzeProject(projectFrom('elevated')).checks).toHaveLength(25);
+    expect(analyzeProject(projectFrom('elevated-solar')).checks).toHaveLength(25);
+    expect(projectFrom('elevated-solar').solar.enabled).toBe(true);
     expect(analyzeProject(projectFrom('basic')).checks).toHaveLength(25);
     expect(analyzeProject(projectFrom('commercial')).checks).toHaveLength(19);
     expect(analyzeProject(projectFrom('blank')).checks.length).toBeGreaterThan(8);

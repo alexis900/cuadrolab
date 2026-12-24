@@ -23,6 +23,7 @@ import { Library } from './components/Library';
 import { LoadSimulatorView } from './components/LoadSimulatorView';
 import { ReportView } from './components/ReportView';
 import { SimulationPanel } from './components/SimulationPanel';
+import { SolarView } from './components/SolarView';
 import { StatusBar } from './components/StatusBar';
 import { TemplatesModal } from './components/TemplatesModal';
 import { Toasts, useToasts } from './components/Toasts';
@@ -475,6 +476,10 @@ export default function App() {
               onApplyPreset={workspace.applyLoadPreset}
               onGoToDesign={() => setActiveView('design')}
             />
+          ) : null}
+
+          {activeView === 'solar' ? (
+            <SolarView project={project} onUpdateSolar={workspace.updateSolarConfig} />
           ) : null}
 
           {activeView === 'simulation' ? (

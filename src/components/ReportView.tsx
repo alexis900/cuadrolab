@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { deviceModules, getMcbs } from '../domain/calc';
 import { rowsForEnclosure } from '../domain/rebt';
+import { analyzeSolar } from '../domain/solar';
 import type {
   Analysis,
   CheckCategory,
@@ -106,6 +107,7 @@ export function ReportView({ project, analysis }: ReportViewProps) {
   });
 
   const bomTable = buildBomTable(project, locale, t, formatNumber);
+  const solarAnalysis = project.solar.enabled ? analyzeSolar(project.solar) : null;
 
   const statusIcon =
     analysis.status === 'pass' ? (
@@ -328,6 +330,86 @@ export function ReportView({ project, analysis }: ReportViewProps) {
                 </tfoot>
               </table>
             </div>
+          )}
+        </section>
+
+        <section className="report-section">
+          <h2>{t('report.section.solar')}</h2>
+          {!solarAnalysis ? (
+            <p className="report-empty">{t('report.solar.disabled')}</p>
+          ) : (
+            <>
+              <div className="report-summary-grid">
+                <div className="report-stat">
+                  <span>{t('report.solar.peakPower')}</span>
+                  <strong>
+                    {formatNumber(solarAnalysis.installedKwp, { maximumFractionDigits: 2 })} kWp
+                  </strong>
+                </div>
+                <div className="report-stat">
+                  <span>{t('report.solar.production')}</span>
+                  <strong>
+                    {t('solar.unit.kwhYear', {
+                      value: formatNumber(solarAnalysis.annualProductionKwh, {
+                        maximumFractionDigits: 0,
+                      }),
+                    })}
+                  </strong>
+                </div>
+                <div className="report-stat">
+                  <span>{t('report.solar.selfConsumption')}</span>
+                  <strong>
+                    {t('solar.unit.kwhYear', {
+                      value: formatNumber(solarAnalysis.selfConsumedKwh, {
+                        maximumFractionDigits: 0,
+                      }),
+                    })}{' '}
+                    · {formatNumber(solarAnalysis.selfSufficiencyPercent, { maximumFractionDigits: 0 })} %
+                  </strong>
+                </div>
+                <div className="report-stat">
+                  <span>{t('report.solar.savings')}</span>
+                  <strong>
+                    {formatNumber(solarAnalysis.annualSavingsEur, {
+                      style: 'currency',
+                      currency: 'EUR',
+                      maximumFractionDigits: 0,
+                    })}
+                  </strong>
+                </div>
+              </div>
+              <p className="report-counts">
+                {t('solar.checksSummary', {
+                  passed: solarAnalysis.counts.pass,
+                  total: solarAnalysis.counts.total,
+                })}{' '}
+                · {t(`solar.status.${solarAnalysis.status}`)}
+              </p>
+              <p className="report-solar-config">
+                <strong>{t('report.solar.config')}:</strong>{' '}
+                {t('report.solar.configValue', {
+                  count: solarAnalysis.totalModules,
+                  watts: formatNumber(project.solar.moduleWatts),
+                  kwp: formatNumber(solarAnalysis.installedKwp, { maximumFractionDigits: 2 }),
+                  perString: project.solar.modulesPerString,
+                  strings: project.solar.strings,
+                  inverter: formatNumber(project.solar.inverterAcKw),
+                  zone: t(`solar.zones.${project.solar.zone}`),
+                  orientation: t(`solar.orientations.${project.solar.orientation}`),
+                  tilt: formatNumber(project.solar.tiltDegrees),
+                })}
+                {' · '}
+                {t('report.solar.surplus')}:{' '}
+                {t('solar.unit.kwhYear', {
+                  value: formatNumber(
+                    project.solar.mode === 'surplus'
+                      ? solarAnalysis.surplusKwh
+                      : solarAnalysis.curtailedKwh,
+                    { maximumFractionDigits: 0 },
+                  ),
+                })}
+              </p>
+            </>
           )}
         </section>
 

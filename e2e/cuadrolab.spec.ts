@@ -273,7 +273,7 @@ test('uses templates, renders schematic and report, and exports a printable PDF'
   await gotoApp(page);
   await page.getByRole('button', { name: 'Plantillas' }).click();
   const dialog = page.getByRole('dialog', { name: 'Elige una plantilla' });
-  await expect(dialog.getByRole('button')).toHaveCount(5);
+  await expect(dialog.getByRole('button')).toHaveCount(6);
   await dialog.getByRole('button', { name: /Local comercial/ }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Cambiar de proyecto' })).toContainText(
@@ -436,6 +436,62 @@ test('undoes, redoes, copies/pastes devices and zooms/pans the board', async ({ 
   await page.getByRole('button', { name: 'Restablecer zoom al 100 %' }).click();
   await expect(page.locator('.zoom-value')).toHaveText('100 %');
   await expect(page.getByRole('button', { name: 'Restablecer zoom al 100 %' })).toBeDisabled();
+});
+
+test('sizes and checks a solar self-consumption installation from the solar template', async ({
+  page,
+}) => {
+  await gotoApp(page);
+  await page.getByRole('button', { name: 'Plantillas' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Vivienda · Grado elevado \+ Solar/ })
+    .click();
+  await expect(page.getByRole('button', { name: 'Cambiar de proyecto' })).toContainText(
+    'Vivienda · Grado elevado + Solar',
+  );
+  await expect(page.getByRole('button', { name: /^C\d+ · / })).toHaveCount(9);
+
+  await page.getByRole('tab', { name: 'Solar' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Instalación solar fotovoltaica' }),
+  ).toBeVisible();
+  await expect(page.locator('.solar-status-pill')).toHaveText('Diseño solar conforme');
+  await expect(page.locator('.solar-metrics')).toContainText('2,7 kWp');
+  await expect(page.locator('.solar-metrics')).toContainText('3715 kWh');
+  await expect(page.getByText('7 de 7 comprobaciones solares superadas')).toBeVisible();
+  await expect(
+    page.getByRole('img', { name: 'Perfil horario de generación solar y consumo' }),
+  ).toBeVisible();
+  await expect(page.locator('.solar-flow')).toContainText('Generador FV');
+  await expect(page.locator('.solar-flow')).toContainText('Protección AC + anti-islanding');
+  await expect(page.locator('.solar-chart')).toBeVisible();
+  await page.screenshot({ path: 'e2e/screenshots/solar.png' });
+
+  // A 22-panel string exceeds the inverter 1,000 V limit at cold temperature.
+  await page.getByLabel('Paneles en serie').fill('22');
+  await expect(page.locator('.solar-status-pill')).toHaveText('Revisar diseño solar');
+  await expect(page.getByText(/supera los 1000 V máximos del inversor/)).toBeVisible();
+  await expect(page.getByText('4 de 7 comprobaciones solares superadas')).toBeVisible();
+  await page.getByLabel('Paneles en serie').fill('6');
+  await expect(page.locator('.solar-status-pill')).toHaveText('Diseño solar conforme');
+
+  // No-surplus mode warns about the anti-dump requirement.
+  await page.getByLabel('Modalidad de autoconsumo').selectOption('no-surplus');
+  await expect(page.locator('.solar-status-pill')).toHaveText('Diseño solar con avisos');
+  await expect(page.getByText(/sistema anti-vertido, RD 244\/2019/)).toBeVisible();
+  await expect(page.locator('.solar-balance')).toContainText('Excedentes limitados');
+  await page.getByLabel('Modalidad de autoconsumo').selectOption('surplus');
+  await expect(page.locator('.solar-status-pill')).toHaveText('Diseño solar conforme');
+
+  // The technical report includes the solar section with the configuration.
+  await page.getByRole('tab', { name: 'Memoria' }).click();
+  await expect(
+    page.getByRole('heading', { name: '3. Instalación solar fotovoltaica' }),
+  ).toBeVisible();
+  await expect(page.getByText(/6 paneles de 450 Wp \(2,7 kWp\)/)).toBeVisible();
+  await expect(page.getByText(/7 de 7 comprobaciones solares superadas/)).toBeVisible();
+  await page.screenshot({ path: 'e2e/screenshots/solar-report.png' });
 });
 
 test('prints labels and opens the project or report from QR deep links', async ({

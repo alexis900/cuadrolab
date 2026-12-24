@@ -33,6 +33,14 @@ interfaz completamente internacionalizada (ES/EN).
   vivo potencia simultánea, intensidad total, margen y carga del IGA, uso de cada
   PIA y carga por diferencial, con avisos de sobrecarga. El escenario se guarda
   por proyecto y no altera el prototipo ni las comprobaciones REBT.
+- **Instalación solar fotovoltaica (autoconsumo)**: nueva vista **Solar** para
+  dimensionar generador FV e inversor (paneles en serie, strings en paralelo,
+  Voc/Vmp/Isc/Imp, coeficiente de temperatura, ventana MPP, ratio DC/AC), elegir
+  zona/orientación/inclinación y modalidad con o sin excedentes. Incluye esquema
+  del sistema, perfil horario de generación y consumo, balance energético anual,
+  ahorro y retorno estimados, y 7 comprobaciones solares orientativas (Voc en
+  frío, ventana MPP, corriente, DC/AC, protecciones DC/AC y modalidad de
+  autoconsumo). El balance se integra en la memoria técnica.
 - **Simulación**: maniobra de IGA, diferenciales, PIAs y contactor; factor de
   carga del 50 % al 150 %; disparo por sobrecarga de PIAs y del IGA; registro de
   disparos y restablecimiento.
@@ -49,8 +57,8 @@ interfaz completamente internacionalizada (ES/EN).
 - **PWA offline**: instalable en escritorio/móvil; tras la primera carga la
   aplicación, sus fuentes y los proyectos guardados funcionan sin conexión.
   Incluye manifest, iconos 192/512/maskable y service worker con precache.
-- **Plantillas**: vivienda grado elevado, vivienda grado básico, local comercial
-  y cuadro en blanco.
+- **Plantillas**: vivienda grado elevado, vivienda grado elevado + solar,
+  vivienda grado básico, local comercial y cuadro en blanco.
 - **Proyectos**: creación, cambio, duplicado, borrado e importación/exportación
   JSON; todo se guarda en `localStorage` (sin backend).
 - **i18n**: español e inglés, cambio en vivo sin recargar, `<html lang>`
@@ -67,7 +75,7 @@ El workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publica
 `dist/` en GitHub Pages en cada push a `main`:
 
 1. Instala con Node.js 24 (`npm ci`).
-2. Ejecuta `npm run check` (tipos, ESLint, 95 tests y build).
+2. Ejecuta `npm run check` (tipos, ESLint, 112 tests y build).
 3. Sube el artefacto de Pages y lo despliega con las acciones oficiales.
 
 Vite usa `base: './'`, por lo que los assets son relativos y funcionan tanto en
@@ -76,8 +84,8 @@ la raíz como en `https://alexis900.github.io/cuadrolab/`.
 ## Stack
 
 - React 19 + TypeScript 5.9 + Vite 8
-- Vitest + Testing Library (95 tests unitarios y de componentes)
-- Playwright + Chromium (15 tests end-to-end)
+- Vitest + Testing Library (112 tests unitarios y de componentes)
+- Playwright + Chromium (16 tests end-to-end)
 - ESLint 10 + typescript-eslint
 - PWA con `vite-plugin-pwa` (Workbox); QR con `qrcode-generator`;
   compresión y XLSX con `fflate`
@@ -119,6 +127,20 @@ npm run check:all  # check + test:e2e
 | ITC-BT-23 | DPS necesario con acometida aérea; no exigible con acometida subterránea en su totalidad. |
 | ITC-BT-24 | Cobertura diferencial, sensibilidad de 30 mA en vivienda y recomendación de tipo A o superior. |
 | ITC-BT-25 | Circuitos mínimos C1–C5, calibres y secciones mínimas de C1–C12 (tabla 1), máximo 5 circuitos por diferencial e intensidad asignada del diferencial ≥ IGA. |
+
+### Solar fotovoltaica
+
+La vista **Solar** aplica una selección orientativa de buenas prácticas y
+referencias de autoconsumo: ITC-BT-40 (instalaciones generadoras), RD 244/2019
+(autoconsumo y excedentes) y UNE-EN 62548 / ficha del inversor para el diseño
+del string. Comprueba Voc del string en frío, ventana MPP, corriente de entrada,
+ratio DC/AC, protecciones DC, protecciones AC/anti-islanding y modalidad de
+autoconsumo.
+
+La producción, el autoconsumo, los excedentes, el ahorro y el retorno se
+estiman con rendimientos zonales aproximados, un perfil solar y un perfil de
+consumo de día medio. Son valores orientativos y no sustituyen un estudio
+horario, la ficha real de los equipos ni la legalización de la instalación.
 
 ### Hipótesis y limitaciones
 

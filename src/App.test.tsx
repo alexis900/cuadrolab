@@ -165,8 +165,8 @@ describe('CuadroLab application', () => {
 
     await user.click(screen.getByRole('button', { name: 'Plantillas' }));
     const dialog = screen.getByRole('dialog', { name: 'Elige una plantilla' });
-    // Four template cards plus the modal close button.
-    expect(within(dialog).getAllByRole('button')).toHaveLength(5);
+    // Five template cards plus the modal close button.
+    expect(within(dialog).getAllByRole('button')).toHaveLength(6);
 
     await user.click(within(dialog).getByRole('button', { name: /Vivienda · Grado básico/ }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -373,6 +373,47 @@ describe('CuadroLab application', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Cuadro general de mando y protección' }),
     ).toBeInTheDocument();
+  });
+
+  it('activates, checks and configures the solar self-consumption section', async () => {
+    const { user } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+
+    await user.click(screen.getByRole('tab', { name: 'Solar' }));
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Instalación solar fotovoltaica' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Instalación solar desactivada')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Activar instalación solar' }));
+    expect(await screen.findByText('Diseño solar conforme')).toBeInTheDocument();
+    expect(screen.getByText('2,7 kWp')).toBeInTheDocument();
+    expect(screen.getByText('3715 kWh')).toBeInTheDocument();
+    expect(screen.getByText('7 de 7 comprobaciones solares superadas')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Perfil horario de generación solar y consumo' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Generador FV').length).toBeGreaterThan(0);
+    expect(screen.getByText('Seccionador + DPS DC')).toBeInTheDocument();
+    expect(screen.getByText('Protección AC + anti-islanding')).toBeInTheDocument();
+
+    // String with 22 panels exceeds the 1,000 V inverter limit at cold temperature.
+    const panelsPerString = screen.getByLabelText('Paneles en serie');
+    fireEvent.change(panelsPerString, { target: { value: '22' } });
+    await waitFor(() => expect(screen.getByText('Revisar diseño solar')).toBeInTheDocument());
+    expect(
+      screen.getByText(/supera los 1000 V máximos del inversor/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('4 de 7 comprobaciones solares superadas')).toBeInTheDocument();
+
+    // Missing DC protections also fail; undo restores the previous value.
+    fireEvent.click(screen.getByLabelText('Seccionador y DPS DC'));
+    expect(await screen.findByText(/Faltan protecciones DC/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Deshacer' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Seccionador y DPS DC')).toBeChecked(),
+    );
+    expect(screen.queryByText(/Faltan protecciones DC/)).toBeNull();
   });
 
   it('renders the single-line diagram and the report', async () => {

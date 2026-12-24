@@ -42,6 +42,7 @@ import type {
   Project,
   ProjectSettingsPatch,
   SimEvent,
+  SolarConfig,
 } from '../domain/types';
 
 export type SaveState = 'saved' | 'saving';
@@ -109,6 +110,7 @@ export interface WorkspaceApi {
   setLoadConnected: (mcbId: string, connected: boolean) => void;
   plugTypicalLoad: (mcbId: string, watts: number) => void;
   applyLoadPreset: (preset: LoadPreset) => void;
+  updateSolarConfig: (patch: Partial<SolarConfig>) => void;
 }
 
 export function useWorkspace(): WorkspaceApi {
@@ -456,6 +458,17 @@ export function useWorkspace(): WorkspaceApi {
     [updateActive],
   );
 
+  const updateSolarConfig = useCallback(
+    (patch: Partial<SolarConfig>) => {
+      updateActive((project) => ({
+        ...project,
+        solar: { ...project.solar, ...patch },
+        updatedAt: new Date().toISOString(),
+      }));
+    },
+    [updateActive],
+  );
+
   return {
     projects: workspace.projects,
     activeProject,
@@ -487,5 +500,6 @@ export function useWorkspace(): WorkspaceApi {
     setLoadConnected,
     plugTypicalLoad,
     applyLoadPreset,
+    updateSolarConfig,
   };
 }

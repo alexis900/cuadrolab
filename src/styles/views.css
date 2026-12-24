@@ -3245,3 +3245,631 @@
     padding: 2px;
   }
 }
+
+/* ==========================================================================
+   Solar PV self-consumption
+   ========================================================================== */
+
+.view-solar {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.solar-view {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 2px 26px;
+  scrollbar-width: thin;
+}
+
+.solar-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 2px 2px 14px;
+}
+
+.solar-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 372px;
+  gap: 16px;
+  align-items: start;
+}
+
+.solar-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.solar-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.solar-metric {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.solar-metric-icon {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+}
+
+.solar-icon-amber {
+  background: var(--yellow-soft);
+  color: var(--amber);
+}
+
+.solar-icon-orange {
+  background: var(--orange-soft);
+  color: var(--orange-strong);
+}
+
+.solar-icon-teal {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.solar-icon-green {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.solar-metric > div {
+  min-width: 0;
+}
+
+.solar-metric-label {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9.8px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.solar-metric-value {
+  display: block;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+
+.solar-metric-caption {
+  display: block;
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 9.2px;
+  line-height: 1.35;
+}
+
+.solar-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 15px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.solar-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.solar-card-head h2 {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 680;
+  letter-spacing: -0.022em;
+}
+
+.solar-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.solar-pill-pass {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.solar-pill-warn {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.solar-pill-fail {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.solar-checks-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9.4px;
+  white-space: nowrap;
+}
+
+/* System flow */
+
+.solar-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+
+.solar-flow-node {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 104px;
+  padding: 11px 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  text-align: center;
+}
+
+.solar-flow-node strong {
+  color: var(--ink);
+  font-size: 11.2px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.solar-flow-node small {
+  color: var(--muted);
+  font-size: 9.1px;
+  line-height: 1.35;
+}
+
+.solar-flow-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+}
+
+.solar-flow-dc {
+  border-color: color-mix(in srgb, var(--amber) 28%, var(--line));
+  background: color-mix(in srgb, var(--yellow-soft) 45%, var(--surface));
+}
+
+.solar-flow-dc .solar-flow-icon {
+  background: var(--yellow-soft);
+  color: var(--amber);
+}
+
+.solar-flow-ac {
+  border-color: color-mix(in srgb, var(--teal) 26%, var(--line));
+  background: color-mix(in srgb, var(--teal-soft) 45%, var(--surface));
+}
+
+.solar-flow-ac .solar-flow-icon {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.solar-flow-grid {
+  background: var(--surface);
+}
+
+.solar-flow-grid .solar-flow-icon {
+  background: var(--surface-3);
+  color: var(--ink-2);
+}
+
+.solar-flow-node.is-missing {
+  border-color: color-mix(in srgb, var(--red) 36%, var(--line));
+  background: var(--red-soft);
+}
+
+.solar-flow-node.is-missing .solar-flow-icon {
+  background: color-mix(in srgb, var(--red) 12%, var(--surface));
+  color: var(--red);
+}
+
+.solar-flow-node.is-missing small {
+  color: var(--red);
+}
+
+.solar-flow-arrow {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Profile chart */
+
+.solar-chart-wrap {
+  padding: 2px 4px 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.solar-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 9px 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.solar-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.solar-legend-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.solar-legend-solar {
+  height: 9px;
+  border-bottom: 2px solid #e2a41a;
+  border-radius: 2px;
+  background: rgba(240, 180, 41, 0.36);
+}
+
+.solar-legend-load {
+  background: repeating-linear-gradient(90deg, #23708f 0 4px, transparent 4px 7px);
+}
+
+.solar-chart-unit {
+  margin-left: auto;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 8.4px;
+}
+
+.solar-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.solar-chart-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.solar-chart-grid-v {
+  opacity: 0.55;
+}
+
+.solar-chart-axis {
+  fill: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 8.4px;
+}
+
+/* Energy balance */
+
+.solar-balance {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.solar-balance-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.solar-balance-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.solar-balance-grid span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9.3px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.solar-balance-grid strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11.8px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.solar-note {
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+/* Configuration panel */
+
+.solar-config {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.solar-config-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px 15px 11px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.solar-config-head h2 {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 690;
+  letter-spacing: -0.022em;
+}
+
+.solar-config-tag {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 8.4px;
+  white-space: nowrap;
+}
+
+.solar-config-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 15px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.solar-config-section h3 {
+  margin: 0;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.solar-config .field-grid {
+  gap: 9px;
+}
+
+.solar-config .field-label {
+  font-size: 10.4px;
+}
+
+.solar-config .input {
+  height: 34px;
+  font-size: 11.8px;
+}
+
+.solar-checkboxes {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.solar-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.solar-disable-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  margin: 12px 15px 14px;
+  border: 1px solid color-mix(in srgb, var(--red) 28%, var(--line));
+  border-radius: 9px;
+  background: transparent;
+  color: var(--red);
+  font-size: 11.4px;
+  font-weight: 600;
+  transition: background-color 0.15s ease;
+}
+
+.solar-disable-btn:hover {
+  background: var(--red-soft);
+}
+
+/* Disabled state */
+
+.solar-disabled {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 460px;
+  padding: 34px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--yellow-soft) 75%, transparent), transparent 55%),
+    var(--surface);
+  box-shadow: var(--shadow-sm);
+  text-align: center;
+}
+
+.solar-disabled-icon {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  border-radius: 18px;
+  background: var(--yellow-soft);
+  color: var(--amber);
+}
+
+.solar-disabled h2 {
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 680;
+  letter-spacing: -0.03em;
+}
+
+.solar-disabled p {
+  max-width: 480px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.solar-disabled .btn {
+  margin-top: 6px;
+}
+
+.solar-disabled .solar-disabled-note {
+  max-width: 420px;
+  color: var(--faint);
+  font-size: 10.8px;
+}
+
+.report-solar-config {
+  margin-top: 2px;
+  color: #4f5e6d;
+  font-size: 10.6px;
+  line-height: 1.55;
+}
+
+.report-solar-config strong {
+  color: #263544;
+}
+
+@media (max-width: 1120px) {
+  .solar-layout {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 12px;
+  }
+
+  .solar-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .solar-metric-caption {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 980px) {
+  .view-solar {
+    height: auto;
+    overflow: visible;
+  }
+
+  .solar-view {
+    height: auto;
+    overflow: visible;
+    padding-bottom: 16px;
+  }
+
+  .solar-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .solar-main,
+  .solar-config {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 700px) {
+  .solar-card {
+    padding: 13px 12px;
+  }
+
+  .solar-balance-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .solar-flow-node {
+    min-width: 112px;
+  }
+
+  .solar-disabled {
+    min-height: 360px;
+    padding: 24px 16px;
+  }
+}

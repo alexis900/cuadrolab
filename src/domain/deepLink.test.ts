@@ -18,7 +18,7 @@ function hashFrom(link: string): string {
 }
 
 describe('QR deep links', () => {
-  it.each(['elevated', 'basic', 'commercial'] as const)(
+  it.each(['elevated', 'elevated-solar', 'basic', 'commercial'] as const)(
     'round-trips the %s template with a compact link that stays REBT compliant',
     (templateId) => {
       const source = project(templateId);
@@ -42,6 +42,7 @@ describe('QR deep links', () => {
       expect(parsed.project.room).toBe(source.room);
       expect(parsed.project.nameKey).toBe(source.nameKey);
       expect(parsed.project.devices).toHaveLength(source.devices.length);
+      expect(parsed.project.solar).toEqual(source.solar);
       expect(analyzeProject(parsed.project).status).toBe('pass');
     },
   );
@@ -128,6 +129,6 @@ describe('QR deep links', () => {
     for (const byte of compressed) binary += String.fromCharCode(byte);
     const encoded = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
     expect(parseProjectLink(`#project=${encoded}`)).toBeNull();
-    expect(TEMPLATES.length).toBe(4);
+    expect(TEMPLATES.length).toBe(5);
   });
 });

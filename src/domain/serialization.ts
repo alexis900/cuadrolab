@@ -7,6 +7,12 @@ import {
   IP_OPTIONS,
   ENCLOSURE_OPTIONS,
 } from './rebt';
+import {
+  SOLAR_MODES,
+  SOLAR_ORIENTATIONS,
+  SOLAR_ZONES,
+  createDefaultSolarConfig,
+} from './solar';
 import type {
   BreakerRating,
   CircuitUse,
@@ -27,6 +33,7 @@ import type {
   RcdSensitivity,
   RcdType,
   Section,
+  SolarConfig,
   SpdDevice,
   SupplyLine,
   SupplySystem,
@@ -285,6 +292,81 @@ function sanitizeLoadSimulation(raw: unknown, devices: Device[]): LoadSimulation
   return { powers, connected };
 }
 
+function numberOr(value: unknown, min: number, max: number, fallback: number): number {
+  return finiteNumber(value, min, max) ?? fallback;
+}
+
+function integerOr(value: unknown, min: number, max: number, fallback: number): number {
+  const parsed = finiteNumber(value, min, max);
+  return parsed === null ? fallback : Math.round(parsed);
+}
+
+function sanitizeSolarConfig(raw: unknown): SolarConfig {
+  const defaults = createDefaultSolarConfig(false);
+  if (!isRecord(raw)) return defaults;
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : defaults.enabled,
+    modulesPerString: integerOr(
+      raw.modulesPerString,
+      1,
+      40,
+      defaults.modulesPerString,
+    ),
+    strings: integerOr(raw.strings, 1, 20, defaults.strings),
+    moduleWatts: numberOr(raw.moduleWatts, 50, 1000, defaults.moduleWatts),
+    moduleVoc: numberOr(raw.moduleVoc, 5, 100, defaults.moduleVoc),
+    moduleVmp: numberOr(raw.moduleVmp, 5, 100, defaults.moduleVmp),
+    moduleIsc: numberOr(raw.moduleIsc, 0.5, 30, defaults.moduleIsc),
+    moduleImp: numberOr(raw.moduleImp, 0.5, 30, defaults.moduleImp),
+    tempCoeffVocPercent: numberOr(
+      raw.tempCoeffVocPercent,
+      -1,
+      0,
+      defaults.tempCoeffVocPercent,
+    ),
+    minCellTempC: numberOr(raw.minCellTempC, -30, 50, defaults.minCellTempC),
+    inverterAcKw: numberOr(raw.inverterAcKw, 0.2, 100, defaults.inverterAcKw),
+    maxDcVoltage: numberOr(raw.maxDcVoltage, 50, 1500, defaults.maxDcVoltage),
+    mppMin: numberOr(raw.mppMin, 20, 1500, defaults.mppMin),
+    mppMax: numberOr(raw.mppMax, 20, 1500, defaults.mppMax),
+    maxInputCurrent: numberOr(raw.maxInputCurrent, 1, 100, defaults.maxInputCurrent),
+    zone: isOneOf(raw.zone, SOLAR_ZONES) ? raw.zone : defaults.zone,
+    orientation: isOneOf(raw.orientation, SOLAR_ORIENTATIONS)
+      ? raw.orientation
+      : defaults.orientation,
+    tiltDegrees: numberOr(raw.tiltDegrees, 0, 90, defaults.tiltDegrees),
+    systemLossPercent: numberOr(
+      raw.systemLossPercent,
+      0,
+      50,
+      defaults.systemLossPercent,
+    ),
+    mode: isOneOf(raw.mode, SOLAR_MODES) ? raw.mode : defaults.mode,
+    dailyConsumptionKwh: numberOr(
+      raw.dailyConsumptionKwh,
+      0,
+      200,
+      defaults.dailyConsumptionKwh,
+    ),
+    electricityPrice: numberOr(
+      raw.electricityPrice,
+      0,
+      2,
+      defaults.electricityPrice,
+    ),
+    surplusPrice: numberOr(raw.surplusPrice, 0, 2, defaults.surplusPrice),
+    investmentEur: numberOr(raw.investmentEur, 0, 1_000_000, defaults.investmentEur),
+    dcProtections:
+      typeof raw.dcProtections === 'boolean'
+        ? raw.dcProtections
+        : defaults.dcProtections,
+    acProtections:
+      typeof raw.acProtections === 'boolean'
+        ? raw.acProtections
+        : defaults.acProtections,
+  };
+}
+
 function sanitizeProject(
   raw: unknown,
   now: Date,
@@ -352,6 +434,7 @@ function sanitizeProject(
       switches: sanitizeSwitches(rawSimulation.switches, devices),
     },
     loadSimulation: sanitizeLoadSimulation(raw.loadSimulation, devices),
+    solar: sanitizeSolarConfig(raw.solar),
   };
 }
 

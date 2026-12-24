@@ -1,6 +1,12 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { parseProjectFile } from './serialization';
-import type { Device, Project } from './types';
+import {
+  SOLAR_MODES,
+  SOLAR_ORIENTATIONS,
+  SOLAR_ZONES,
+  createDefaultSolarConfig,
+} from './solar';
+import type { Device, Project, SolarConfig } from './types';
 
 export type DeepLinkTarget = 'project' | 'report';
 
@@ -89,6 +95,70 @@ function encodeDevice(device: Device, all: Device[]): unknown[] {
   }
 }
 
+function encodeSolar(solar: SolarConfig): unknown[] {
+  return [
+    solar.enabled ? 1 : 0,
+    solar.modulesPerString,
+    solar.strings,
+    solar.moduleWatts,
+    solar.moduleVoc,
+    solar.moduleVmp,
+    solar.moduleIsc,
+    solar.moduleImp,
+    solar.tempCoeffVocPercent,
+    solar.minCellTempC,
+    solar.inverterAcKw,
+    solar.maxDcVoltage,
+    solar.mppMin,
+    solar.mppMax,
+    solar.maxInputCurrent,
+    indexOfValue(SOLAR_ZONES, solar.zone),
+    indexOfValue(SOLAR_ORIENTATIONS, solar.orientation),
+    solar.tiltDegrees,
+    solar.systemLossPercent,
+    indexOfValue(SOLAR_MODES, solar.mode),
+    solar.dailyConsumptionKwh,
+    solar.electricityPrice,
+    solar.surplusPrice,
+    solar.investmentEur,
+    solar.dcProtections ? 1 : 0,
+    solar.acProtections ? 1 : 0,
+  ];
+}
+
+function decodeSolar(raw: unknown): SolarConfig | undefined {
+  if (!Array.isArray(raw) || raw.length < 26) return undefined;
+  const defaults = createDefaultSolarConfig(false);
+  return {
+    enabled: Boolean(raw[0]),
+    modulesPerString: raw[1] as number,
+    strings: raw[2] as number,
+    moduleWatts: raw[3] as number,
+    moduleVoc: raw[4] as number,
+    moduleVmp: raw[5] as number,
+    moduleIsc: raw[6] as number,
+    moduleImp: raw[7] as number,
+    tempCoeffVocPercent: raw[8] as number,
+    minCellTempC: raw[9] as number,
+    inverterAcKw: raw[10] as number,
+    maxDcVoltage: raw[11] as number,
+    mppMin: raw[12] as number,
+    mppMax: raw[13] as number,
+    maxInputCurrent: raw[14] as number,
+    zone: SOLAR_ZONES[raw[15] as number] ?? defaults.zone,
+    orientation: SOLAR_ORIENTATIONS[raw[16] as number] ?? defaults.orientation,
+    tiltDegrees: raw[17] as number,
+    systemLossPercent: raw[18] as number,
+    mode: SOLAR_MODES[raw[19] as number] ?? defaults.mode,
+    dailyConsumptionKwh: raw[20] as number,
+    electricityPrice: raw[21] as number,
+    surplusPrice: raw[22] as number,
+    investmentEur: raw[23] as number,
+    dcProtections: Boolean(raw[24]),
+    acProtections: Boolean(raw[25]),
+  };
+}
+
 /** Compact array representation used inside the URL fragment. */
 function compactProject(project: Project): unknown[] {
   return [
@@ -105,6 +175,7 @@ function compactProject(project: Project): unknown[] {
     project.height,
     indexOfValue(ROOMS, project.room),
     project.devices.map((device) => encodeDevice(device, project.devices)),
+    encodeSolar(project.solar),
   ];
 }
 
@@ -204,6 +275,7 @@ function expandCompactProject(data: unknown): Record<string, unknown> | null {
 
   const name = typeof data[1] === 'string' ? data[1] : '';
   const nameKey = typeof data[2] === 'string' ? data[2] : '';
+  const solar = decodeSolar(data[13]);
   return {
     ...(name.length > 0 ? { name } : {}),
     ...(nameKey.length > 0 ? { nameKey } : {}),
@@ -217,6 +289,7 @@ function expandCompactProject(data: unknown): Record<string, unknown> | null {
     height: data[10],
     room: ROOMS[data[11] as number] ?? 'entrance',
     devices,
+    ...(solar ? { solar } : {}),
   };
 }
 

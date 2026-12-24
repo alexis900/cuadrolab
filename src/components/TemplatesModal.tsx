@@ -24,6 +24,16 @@ const PREVIEWS: Record<TemplateId, PreviewBlock[][]> = {
     Array.from({ length: 5 }, () => ({ span: 2, tone: 'mcb' as const })),
     Array.from({ length: 4 }, () => ({ span: 2, tone: 'mcb' as const })),
   ],
+  'elevated-solar': [
+    [
+      { span: 2, tone: 'iga' },
+      { span: 2, tone: 'rcd' },
+      { span: 2, tone: 'rcd' },
+      { span: 2, tone: 'spd' },
+    ],
+    Array.from({ length: 5 }, () => ({ span: 2, tone: 'mcb' as const })),
+    Array.from({ length: 4 }, () => ({ span: 2, tone: 'mcb' as const })),
+  ],
   basic: [
     [
       { span: 2, tone: 'iga' },

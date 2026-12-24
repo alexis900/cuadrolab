@@ -11,11 +11,19 @@ import {
   Paste,
   Printer,
   Redo2,
+  Sun,
   Tag,
   Undo2,
 } from './IconMCP';
 
-export type ViewId = 'design' | 'schematic' | 'loads' | 'simulation' | 'report' | 'labels';
+export type ViewId =
+  | 'design'
+  | 'schematic'
+  | 'loads'
+  | 'solar'
+  | 'simulation'
+  | 'report'
+  | 'labels';
 
 interface ToolbarProps {
   activeView: ViewId;
@@ -37,6 +45,7 @@ const VIEWS: Array<{ id: ViewId; icon: typeof LayoutDashboard }> = [
   { id: 'design', icon: LayoutDashboard },
   { id: 'schematic', icon: Hierarchy },
   { id: 'loads', icon: Gauge },
+  { id: 'solar', icon: Sun },
   { id: 'simulation', icon: Activity },
   { id: 'report', icon: FileText },
   { id: 'labels', icon: Tag },

@@ -1,4 +1,5 @@
 import { createId } from './ids';
+import { createDefaultSolarConfig } from './solar';
 import type {
   CircuitUse,
   Device,
@@ -16,7 +17,7 @@ import type {
   SwitchState,
 } from './types';
 
-export type TemplateId = 'elevated' | 'basic' | 'commercial' | 'blank';
+export type TemplateId = 'elevated' | 'elevated-solar' | 'basic' | 'commercial' | 'blank';
 
 export interface TemplateInfo {
   id: TemplateId;
@@ -35,6 +36,13 @@ export const TEMPLATES: readonly TemplateInfo[] = [
     enclosureModules: 36,
     circuitCount: 9,
     featured: true,
+  },
+  {
+    id: 'elevated-solar',
+    nameKey: 'templates.solar.name',
+    descriptionKey: 'templates.solar.description',
+    enclosureModules: 36,
+    circuitCount: 9,
   },
   {
     id: 'basic',
@@ -199,6 +207,7 @@ function buildProject(seed: ProjectSeed, now: Date): Project {
       powers: {},
       connected: {},
     },
+    solar: createDefaultSolarConfig(false),
   };
 }
 
@@ -399,6 +408,14 @@ export function createProjectFromTemplate(id: TemplateId, now = new Date()): Pro
   switch (id) {
     case 'elevated':
       return createElevated(now);
+    case 'elevated-solar': {
+      const project = createElevated(now);
+      return {
+        ...project,
+        nameKey: 'templates.solar.name',
+        solar: createDefaultSolarConfig(true),
+      };
+    }
     case 'basic':
       return createBasic(now);
     case 'commercial':
