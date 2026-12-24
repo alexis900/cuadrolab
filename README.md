@@ -15,8 +15,9 @@ interfaz completamente internacionalizada (ES/EN).
 
 - **Editor de cuadro (CGMP)** sobre carriles DIN: biblioteca de IGA, diferencial,
   PIA, DPS y contactor modular; añadir con clic o arrastrando al carril, mover,
-  recolocar con teclado, duplicar y eliminar. Envolventes de 24, 36 o 48 módulos
-  (filas de 12 módulos de 18 mm).
+  recolocar con teclado, duplicar, copiar/pegar y eliminar. Incluye deshacer y
+  rehacer (hasta 60 pasos), zoom del 60 % al 150 % y paneo arrastrando el fondo.
+  Envolventes de 24, 36 o 48 módulos (filas de 12 módulos de 18 mm).
 - **Cálculo eléctrico en vivo** por circuito: intensidad de diseño (`Ib`),
   intensidad admisible (`Iz`, tabla B1 PVC de ITC-BT-19), caída de tensión y
   límites del 3 % (alumbrado) / 5 % (otros usos).
@@ -37,7 +38,17 @@ interfaz completamente internacionalizada (ES/EN).
   disparos y restablecimiento.
 - **Memoria técnica** imprimible (A4): datos de instalación, previsión de cargas,
   verificación REBT completa, relación de materiales e hipótesis de cálculo.
-  Exportable a PDF desde la impresión del navegador.
+  Exportable a PDF desde la impresión del navegador y lista de materiales a
+  **CSV** y **Excel (.xlsx)**.
+- **Exportación del unifilar** a **SVG** y **PNG** (con fuentes incrustadas para
+  que el resultado sea autocontenido).
+- **Etiquetas imprimibles** (A4) para cada aparato, con código QR que abre una
+  copia del proyecto o su memoria. El QR contiene los datos comprimidos en el
+  propio enlace (sin cuenta ni servidor) y se importa con las mismas validaciones
+  que un JSON.
+- **PWA offline**: instalable en escritorio/móvil; tras la primera carga la
+  aplicación, sus fuentes y los proyectos guardados funcionan sin conexión.
+  Incluye manifest, iconos 192/512/maskable y service worker con precache.
 - **Plantillas**: vivienda grado elevado, vivienda grado básico, local comercial
   y cuadro en blanco.
 - **Proyectos**: creación, cambio, duplicado, borrado e importación/exportación
@@ -56,7 +67,7 @@ El workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publica
 `dist/` en GitHub Pages en cada push a `main`:
 
 1. Instala con Node.js 24 (`npm ci`).
-2. Ejecuta `npm run check` (tipos, ESLint, 74 tests y build).
+2. Ejecuta `npm run check` (tipos, ESLint, 95 tests y build).
 3. Sube el artefacto de Pages y lo despliega con las acciones oficiales.
 
 Vite usa `base: './'`, por lo que los assets son relativos y funcionan tanto en
@@ -65,9 +76,11 @@ la raíz como en `https://alexis900.github.io/cuadrolab/`.
 ## Stack
 
 - React 19 + TypeScript 5.9 + Vite 8
-- Vitest + Testing Library (74 tests unitarios y de componentes)
-- Playwright + Chromium (11 tests end-to-end)
+- Vitest + Testing Library (95 tests unitarios y de componentes)
+- Playwright + Chromium (15 tests end-to-end)
 - ESLint 10 + typescript-eslint
+- PWA con `vite-plugin-pwa` (Workbox); QR con `qrcode-generator`;
+  compresión y XLSX con `fflate`
 - Fuentes locales con `@fontsource` (Space Grotesk e IBM Plex Mono)
 
 ## Puesta en marcha

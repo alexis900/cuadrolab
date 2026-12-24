@@ -1,4 +1,5 @@
 import { stat, readFile } from 'node:fs/promises';
+import { strFromU8, unzipSync } from 'fflate';
 import { expect, test, type Page } from '@playwright/test';
 
 function collectErrors(page: Page): string[] {
@@ -371,6 +372,241 @@ test('works in dark mode and with a clean blank project', async ({ page }) => {
   await expect(page.getByText('No hay circuitos que simular')).toBeVisible();
   await page.getByRole('button', { name: 'Ir al prototipo' }).click();
   await expect(page.locator('.rail.is-empty')).toHaveCount(3);
+});
+
+test('undoes, redoes, copies/pastes devices and zooms/pans the board', async ({ page }) => {
+  await gotoApp(page);
+  const mcbButtons = page.getByRole('button', { name: /^C\d+ · / });
+  await expect(mcbButtons).toHaveCount(9);
+  await expect(page.getByRole('button', { name: 'Deshacer' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Rehacer' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Pegar dispositivo' })).toBeDisabled();
+
+  // Copy + paste from the toolbar.
+  await page.getByRole('button', { name: /^C1 · Alumbrado,/ }).click();
+  await page.getByRole('button', { name: 'Copiar dispositivo' }).click();
+  await expect(page.getByText('Dispositivo copiado. Pulsa Pegar o Ctrl+V.')).toBeVisible();
+  await page.getByRole('button', { name: 'Pegar dispositivo' }).click();
+  await expect(page.getByRole('heading', { name: 'C12 · Auxiliares adicionales' })).toBeVisible();
+  await expect(mcbButtons).toHaveCount(10);
+
+  // Copy + paste from the keyboard (C2 becomes the new C13).
+  await page.getByRole('button', { name: /^C2 · Tomas de uso general,/ }).click();
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await expect(page.getByRole('heading', { name: 'C13 · Circuito adicional' })).toBeVisible();
+  await expect(mcbButtons).toHaveCount(11);
+
+  // Undo twice, redo once from the keyboard, then exercise toolbar buttons.
+  await page.keyboard.press('Control+z');
+  await expect(mcbButtons).toHaveCount(10);
+  await page.keyboard.press('Control+z');
+  await expect(mcbButtons).toHaveCount(9);
+  await page.keyboard.press('Control+Shift+z');
+  await expect(mcbButtons).toHaveCount(10);
+  await page.getByRole('button', { name: 'Deshacer' }).click();
+  await expect(mcbButtons).toHaveCount(9);
+  await page.getByRole('button', { name: 'Rehacer' }).click();
+  await expect(mcbButtons).toHaveCount(10);
+  await page.getByRole('button', { name: 'Deshacer' }).click();
+  await expect(mcbButtons).toHaveCount(9);
+
+  // Zoom in to 150 % and drag the canvas background to pan.
+  for (let step = 0; step < 5; step += 1) {
+    await page.getByRole('button', { name: 'Acercar' }).click();
+  }
+  await expect(page.locator('.zoom-value')).toHaveText('150 %');
+  const viewport = page.locator('.board-viewport');
+  const metrics = await viewport.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  }));
+  expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
+  const box = await viewport.boundingBox();
+  if (!box) throw new Error('board viewport not visible');
+  await page.mouse.move(box.x + 4, box.y + 90);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 80, box.y + 90, { steps: 8 });
+  await page.mouse.up();
+  expect(await viewport.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await page.screenshot({ path: 'e2e/screenshots/board-zoom.png' });
+
+  await page.getByRole('button', { name: 'Restablecer zoom al 100 %' }).click();
+  await expect(page.locator('.zoom-value')).toHaveText('100 %');
+  await expect(page.getByRole('button', { name: 'Restablecer zoom al 100 %' })).toBeDisabled();
+});
+
+test('prints labels and opens the project or report from QR deep links', async ({
+  page,
+  context,
+}) => {
+  await gotoApp(page);
+  await page.getByRole('tab', { name: 'Etiquetas' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Etiquetas del cuadro' }),
+  ).toBeVisible();
+  await expect(page.locator('.label-card')).toHaveCount(13);
+  const firstQr = page.locator('.label-qr img').first();
+  await expect(firstQr).toBeVisible();
+  const projectLink = await firstQr.getAttribute('data-qr-link');
+  if (!projectLink) throw new Error('missing project deep link');
+  expect(projectLink).toMatch(/^http:\/\/127\.0\.0\.1:4173\/#project=/);
+  expect(projectLink.length).toBeLessThan(700);
+  expect(
+    await firstQr.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0),
+  ).toBe(true);
+  await expect(page.locator('.label-card', { hasText: 'C1 · Alumbrado' })).toContainText(
+    '10 A · curva C · 1,5 mm² · 2P',
+  );
+  await page.screenshot({ path: 'e2e/screenshots/labels.png' });
+
+  // Switch the QR target to the technical report.
+  const targetGroup = page.getByRole('group', { name: 'Destino del código QR' });
+  await targetGroup.getByRole('button', { name: 'Memoria' }).click();
+  await expect(firstQr).toHaveAttribute('data-qr-target', 'report');
+  const reportLink = await firstQr.getAttribute('data-qr-link');
+  if (!reportLink) throw new Error('missing report deep link');
+  expect(reportLink).toMatch(/#report=/);
+  await expect(page.locator('.label-qr figcaption').first()).toHaveText('Abrir memoria');
+
+  // Print media hides controls and exports a multi-label PDF.
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.labels-actions')).toBeHidden();
+  await expect(page.locator('.labels-sheet-head')).toBeHidden();
+  await expect(page.locator('.label-card').first()).toBeVisible();
+  await page.pdf({
+    path: 'test-results/cuadrolab-etiquetas.pdf',
+    format: 'A4',
+    printBackground: true,
+  });
+  expect((await stat('test-results/cuadrolab-etiquetas.pdf')).size).toBeGreaterThan(10_000);
+  await page.emulateMedia({ media: 'screen' });
+
+  // Open the report link: the project is imported and the report is shown.
+  const reportPage = await context.newPage();
+  await reportPage.goto(reportLink);
+  await expect(
+    reportPage.getByRole('heading', { level: 1, name: 'Memoria técnica del cuadro eléctrico' }),
+  ).toBeVisible();
+  await expect(reportPage.getByText('Proyecto abierto desde el enlace del QR.')).toBeVisible();
+  await expect(reportPage.locator('.report-subtitle')).toContainText(
+    'Vivienda · Grado elevado (2)',
+  );
+  expect(await reportPage.evaluate(() => window.location.hash)).toBe('');
+  await reportPage.screenshot({ path: 'e2e/screenshots/deeplink-report.png' });
+  await reportPage.close();
+
+  // Open the project link: the prototype is loaded with every device.
+  const projectPage = await context.newPage();
+  await projectPage.goto(projectLink);
+  await expect(
+    projectPage.getByRole('heading', { level: 1, name: 'Cuadro general de mando y protección' }),
+  ).toBeVisible();
+  await expect(projectPage.getByRole('button', { name: 'Cambiar de proyecto' })).toContainText(
+    'Vivienda · Grado elevado',
+  );
+  await expect(projectPage.locator('.device-card')).toHaveCount(13);
+  expect(await projectPage.evaluate(() => window.location.hash)).toBe('');
+  await projectPage.close();
+});
+
+test('exports the single-line diagram as SVG/PNG and the BOM as CSV/XLSX', async ({ page }) => {
+  await gotoApp(page);
+
+  const grab = async (buttonName: string, destination: string) => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: buttonName }).click(),
+    ]);
+    await download.saveAs(destination);
+    return { size: (await stat(destination)).size, filename: download.suggestedFilename() };
+  };
+
+  await page.getByRole('tab', { name: 'Unifilar' }).click();
+  await expect(page.locator('.unifilar-svg')).toBeVisible();
+
+  const svgDownload = await grab('Exportar SVG', 'test-results/unifilar.svg');
+  expect(svgDownload.filename).toBe('cuadrolab-unifilar-vivienda-grado-elevado.svg');
+  expect(svgDownload.size).toBeGreaterThan(20_000);
+  const svg = await readFile('test-results/unifilar.svg', 'utf8');
+  expect(svg).toContain('<svg');
+  expect(svg).toContain("font-family:'Space Grotesk Variable'");
+  expect(svg).toContain('C1 · 10 A');
+
+  const pngDownload = await grab('Exportar PNG', 'test-results/unifilar.png');
+  expect(pngDownload.filename).toBe('cuadrolab-unifilar-vivienda-grado-elevado.png');
+  expect(pngDownload.size).toBeGreaterThan(30_000);
+  const png = await readFile('test-results/unifilar.png');
+  expect(Array.from(png.subarray(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  await page.getByRole('tab', { name: 'Memoria' }).click();
+  await expect(page.locator('.report-sheet')).toBeVisible();
+  const csvDownload = await grab('Exportar CSV', 'test-results/bom.csv');
+  expect(csvDownload.filename).toBe('cuadrolab-bom-vivienda-grado-elevado.csv');
+  const csv = await readFile('test-results/bom.csv', 'utf8');
+  expect(csv.charCodeAt(0)).toBe(0xfeff);
+  expect(csv).toContain('Tipo;Designación;Características;Diferencial;Módulos');
+  expect(csv).toContain('PIA;C1 · Alumbrado;10 A · curva C · 1,5 mm² · 2P;ID 1;2');
+  expect(csv).not.toContain('2PP');
+  expect(csv).toContain('Total de módulos;26 / 36');
+
+  const xlsxDownload = await grab('Exportar Excel', 'test-results/bom.xlsx');
+  expect(xlsxDownload.filename).toBe('cuadrolab-bom-vivienda-grado-elevado.xlsx');
+  expect(xlsxDownload.size).toBeGreaterThan(1500);
+  const xlsxBytes = await readFile('test-results/bom.xlsx');
+  expect(Array.from(xlsxBytes.subarray(0, 2))).toEqual([0x50, 0x4b]);
+  const files = unzipSync(new Uint8Array(xlsxBytes));
+  const sheet = strFromU8(files['xl/worksheets/sheet1.xml']!);
+  expect(sheet).toContain('C1 · Alumbrado');
+  expect(sheet).toContain('10 A · curva C · 1,5 mm² · 2P');
+  expect(sheet).toContain('Total de módulos');
+  expect(sheet).toContain('26 / 36');
+  expect(strFromU8(files['xl/workbook.xml']!)).toContain('name="Materiales"');
+});
+
+test('works offline after installing the PWA service worker', async ({ page, context }) => {
+  await gotoApp(page);
+  const manifestHref = await page.locator('link[rel="manifest"]').getAttribute('href');
+  expect(manifestHref).toBeTruthy();
+  const manifest = await page.evaluate(
+    async (href) => (await fetch(href)).json(),
+    manifestHref!,
+  );
+  expect(manifest.short_name).toBe('CuadroLab');
+  expect(manifest.display).toBe('standalone');
+  expect(manifest.start_url).toBe('./');
+  expect(manifest.icons).toHaveLength(3);
+  expect(manifest.icons.map((icon: { purpose?: string }) => icon.purpose)).toEqual([
+    'any',
+    'any',
+    'maskable',
+  ]);
+
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect
+    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+    .toBe(true);
+
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Cuadro general de mando y protección' }),
+  ).toBeVisible();
+  await expect(page.locator('.statusbar-offline')).toContainText('Sin conexión · app offline');
+
+  // The offline app remains fully interactive.
+  await page.getByRole('tab', { name: 'Cargas' }).click();
+  await page.getByLabel('Enchufar una carga típica a C1 · Alumbrado').selectOption('waterHeater');
+  await expect(page.locator('.load-alert')).toContainText('Sobrecarga detectada');
+  await page.screenshot({ path: 'e2e/screenshots/pwa-offline.png' });
+
+  await context.setOffline(false);
+  await expect(page.locator('.statusbar-offline')).toHaveCount(0);
 });
 
 test.describe('mobile viewport', () => {

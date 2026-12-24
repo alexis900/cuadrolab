@@ -267,35 +267,46 @@ export function addDeviceAt(
 export function duplicateDevice(project: Project, deviceId: string): AddDeviceResult {
   const original = project.devices.find((device) => device.id === deviceId);
   if (!original) return { ok: false, error: 'notFound' };
+  return pasteDevice(project, original);
+}
 
+/**
+ * Inserts a copy of a device template (e.g. from the internal clipboard) with a
+ * fresh identifier, circuit code/label and placement. Dangling RCD references
+ * are re-assigned to the least loaded RCD of the destination project.
+ */
+export function pasteDevice(project: Project, source: Device): AddDeviceResult {
   let copy: Device;
-  switch (original.type) {
+  switch (source.type) {
     case 'mcb': {
       const code = nextMcbCode(project);
       const standard = standardCircuitForCode(code);
-      const hadStandardName = original.nameKey?.startsWith('circuits.c') ?? false;
+      const hadStandardName = source.nameKey?.startsWith('circuits.c') ?? false;
+      const rcdExists =
+        source.rcdId !== null && getRcds(project).some((rcd) => rcd.id === source.rcdId);
       copy = {
-        ...original,
+        ...source,
         id: createId('mcb'),
         rail: 0,
         slot: 0,
         code,
-        ...(original.nameKey
+        rcdId: rcdExists ? source.rcdId : pickRcdForNewCircuit(project),
+        ...(source.nameKey
           ? {
               nameKey: standard
                 ? standard.nameKey
                 : hadStandardName
                   ? 'circuits.extra'
-                  : original.nameKey,
+                  : source.nameKey,
               name: undefined,
             }
-          : { name: original.name, nameKey: undefined }),
+          : { name: source.name, nameKey: undefined }),
       };
       break;
     }
     case 'rcd':
       copy = {
-        ...original,
+        ...source,
         id: createId('rcd'),
         rail: 0,
         slot: 0,
@@ -304,7 +315,7 @@ export function duplicateDevice(project: Project, deviceId: string): AddDeviceRe
       break;
     case 'iga':
       copy = {
-        ...original,
+        ...source,
         id: createId('iga'),
         rail: 0,
         slot: 0,
@@ -313,7 +324,7 @@ export function duplicateDevice(project: Project, deviceId: string): AddDeviceRe
       break;
     case 'spd':
       copy = {
-        ...original,
+        ...source,
         id: createId('spd'),
         rail: 0,
         slot: 0,
@@ -322,7 +333,7 @@ export function duplicateDevice(project: Project, deviceId: string): AddDeviceRe
       break;
     case 'contactor':
       copy = {
-        ...original,
+        ...source,
         id: createId('contactor'),
         rail: 0,
         slot: 0,

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeProject } from './domain/compliance';
+import { parseProjectLink, type DeepLinkResult } from './domain/deepLink';
 import { parseProjectFile, serializeProject } from './domain/serialization';
 import { isIgaLive } from './domain/simulation';
 import { createProjectFromTemplate, type TemplateId } from './domain/templates';
@@ -17,6 +18,7 @@ import { Header, type Theme } from './components/Header';
 import { HelpModal } from './components/HelpModal';
 import { Activity } from './components/IconMCP';
 import { Inspector, type InspectorTab } from './components/Inspector';
+import { LabelsView } from './components/LabelsView';
 import { Library } from './components/Library';
 import { LoadSimulatorView } from './components/LoadSimulatorView';
 import { ReportView } from './components/ReportView';
@@ -27,6 +29,7 @@ import { Toasts, useToasts } from './components/Toasts';
 import { Toolbar, type ViewId } from './components/Toolbar';
 import { EnclosureView } from './components/EnclosureView';
 import { UnifilarView } from './components/UnifilarView';
+import { downloadBlob, slugify } from './utils/download';
 
 const THEME_STORAGE_KEY = 'cuadrolab.theme';
 
@@ -43,16 +46,6 @@ function detectTheme(): Theme {
   return 'light';
 }
 
-function slugify(value: string): string {
-  const slug = value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return slug || 'cuadrolab';
-}
-
 export default function App() {
   const { locale, t } = useI18n();
   const workspace = useWorkspace();
@@ -60,11 +53,26 @@ export default function App() {
   const projectName = projectDisplayName(project, locale, t);
 
   const [theme, setTheme] = useState<Theme>(detectTheme);
-  const [activeView, setActiveView] = useState<ViewId>('design');
+  const deepLinkRef = useRef<{ link: DeepLinkResult | null; invalid: boolean } | null>(null);
+  if (deepLinkRef.current === null) {
+    const hash = typeof window !== 'undefined' ? window.location.hash : '';
+    const link = parseProjectLink(hash);
+    const looksLikeDeepLink = hash.startsWith('#project=') || hash.startsWith('#report=');
+    deepLinkRef.current = { link, invalid: looksLikeDeepLink && !link };
+  }
+  const deepLinkHandledRef = useRef(false);
+
+  const [activeView, setActiveView] = useState<ViewId>(() =>
+    deepLinkRef.current?.link?.target === 'report' ? 'report' : 'design',
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('props');
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [clipboard, setClipboard] = useState<Device | null>(null);
+  const [online, setOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
   const { toasts, push, dismiss } = useToasts();
 
   const analysis = useMemo(() => analyzeProject(project), [project]);
@@ -86,6 +94,17 @@ export default function App() {
   useEffect(() => {
     if (selectedId && !selectedDevice) setSelectedId(null);
   }, [selectedId, selectedDevice]);
+
+  useEffect(() => {
+    const updateOnline = () => setOnline(navigator.onLine);
+    window.addEventListener('online', updateOnline);
+    window.addEventListener('offline', updateOnline);
+    updateOnline();
+    return () => {
+      window.removeEventListener('online', updateOnline);
+      window.removeEventListener('offline', updateOnline);
+    };
+  }, []);
 
   const showError = (error: string, resize = false) => {
     if (error === 'noSpace') {
@@ -185,6 +204,37 @@ export default function App() {
     return `${wanted} (${index})`;
   };
 
+  // Import a self-contained QR deep link once on mount.
+  useEffect(() => {
+    if (deepLinkHandledRef.current) return;
+    const pending = deepLinkRef.current;
+    if (!pending || (!pending.link && !pending.invalid)) return;
+    deepLinkHandledRef.current = true;
+    const cleanUrl = `${window.location.pathname}${window.location.search}`;
+    if (pending.invalid) {
+      push('toast.deepLinkInvalid', 'error');
+      window.history.replaceState(null, '', cleanUrl);
+      return;
+    }
+    const link = pending.link;
+    if (!link) return;
+    const imported = link.project;
+    const baseName = projectDisplayName(imported, locale, t);
+    const finalName = uniqueName(baseName);
+    if (finalName !== baseName) {
+      imported.name = finalName;
+      delete imported.nameKey;
+    }
+    workspace.addProject(imported);
+    setSelectedId(null);
+    setInspectorTab('props');
+    setActiveView(link.target === 'report' ? 'report' : 'design');
+    window.history.replaceState(null, '', cleanUrl);
+    push('toast.deepLinkOpened', 'success');
+    // Only run once on mount; the ref guards React StrictMode double effects.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleSelectTemplate = (templateId: TemplateId) => {
     const created = createProjectFromTemplate(templateId);
     const baseName = projectDisplayName(created, locale, t);
@@ -223,15 +273,10 @@ export default function App() {
 
   const handleExport = () => {
     const json = serializeProject(project, projectName);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `cuadrolab-${slugify(projectName)}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadBlob(
+      new Blob([json], { type: 'application/json' }),
+      `cuadrolab-${slugify(projectName)}.json`,
+    );
     push('toast.exported', 'success');
   };
 
@@ -276,6 +321,73 @@ export default function App() {
     push('toast.simReset', 'info');
   };
 
+  const handleCopyDevice = () => {
+    if (!selectedDevice) return;
+    setClipboard(selectedDevice);
+    push('toast.deviceCopied', 'info');
+  };
+
+  const handlePasteDevice = () => {
+    if (!clipboard) return;
+    const result = workspace.pasteDevice(clipboard);
+    if (!result.ok) {
+      showError(result.error);
+      return;
+    }
+    selectDevice(result.device.id);
+  };
+
+  const copyActionRef = useRef(handleCopyDevice);
+  copyActionRef.current = handleCopyDevice;
+  const pasteActionRef = useRef(handlePasteDevice);
+  pasteActionRef.current = handlePasteDevice;
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (templatesOpen || helpOpen) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable ||
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      ) {
+        return;
+      }
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) workspace.redo();
+        else workspace.undo();
+        return;
+      }
+      if (key === 'y') {
+        event.preventDefault();
+        workspace.redo();
+        return;
+      }
+      if (activeView !== 'design') return;
+      if (key === 'c' && selectedDevice) {
+        event.preventDefault();
+        copyActionRef.current();
+      } else if (key === 'v' && clipboard) {
+        event.preventDefault();
+        pasteActionRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    activeView,
+    clipboard,
+    helpOpen,
+    selectedDevice,
+    templatesOpen,
+    workspace,
+    workspace.redo,
+    workspace.undo,
+  ]);
+
   const simLive = isIgaLive(project);
 
   return (
@@ -301,6 +413,14 @@ export default function App() {
         onOpenTemplates={() => setTemplatesOpen(true)}
         onExport={handleExport}
         onPrint={() => window.print()}
+        canUndo={workspace.canUndo}
+        canRedo={workspace.canRedo}
+        onUndo={workspace.undo}
+        onRedo={workspace.redo}
+        canCopy={activeView === 'design' && selectedDevice !== null}
+        canPaste={activeView === 'design' && clipboard !== null}
+        onCopy={handleCopyDevice}
+        onPaste={handlePasteDevice}
       />
 
       <main id="main-content" className="workspace" tabIndex={-1}>
@@ -389,10 +509,14 @@ export default function App() {
           ) : null}
 
           {activeView === 'report' ? <ReportView project={project} analysis={analysis} /> : null}
+
+          {activeView === 'labels' ? (
+            <LabelsView project={project} onGoToDesign={() => setActiveView('design')} />
+          ) : null}
         </div>
       </main>
 
-      <StatusBar saveState={saveState} />
+      <StatusBar saveState={saveState} online={online} />
       <Toasts toasts={toasts} dismiss={dismiss} />
 
       <TemplatesModal

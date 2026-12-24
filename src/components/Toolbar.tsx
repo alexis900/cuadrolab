@@ -1,16 +1,21 @@
 import { useI18n } from '../i18n';
 import {
   Activity,
+  Copy,
   Download,
   FileText,
   Gauge,
   Grid,
   Hierarchy,
   LayoutDashboard,
+  Paste,
   Printer,
+  Redo2,
+  Tag,
+  Undo2,
 } from './IconMCP';
 
-export type ViewId = 'design' | 'schematic' | 'loads' | 'simulation' | 'report';
+export type ViewId = 'design' | 'schematic' | 'loads' | 'simulation' | 'report' | 'labels';
 
 interface ToolbarProps {
   activeView: ViewId;
@@ -18,6 +23,14 @@ interface ToolbarProps {
   onOpenTemplates: () => void;
   onExport: () => void;
   onPrint: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  canCopy: boolean;
+  canPaste: boolean;
+  onCopy: () => void;
+  onPaste: () => void;
 }
 
 const VIEWS: Array<{ id: ViewId; icon: typeof LayoutDashboard }> = [
@@ -26,6 +39,7 @@ const VIEWS: Array<{ id: ViewId; icon: typeof LayoutDashboard }> = [
   { id: 'loads', icon: Gauge },
   { id: 'simulation', icon: Activity },
   { id: 'report', icon: FileText },
+  { id: 'labels', icon: Tag },
 ];
 
 export function Toolbar({
@@ -34,6 +48,14 @@ export function Toolbar({
   onOpenTemplates,
   onExport,
   onPrint,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  canCopy,
+  canPaste,
+  onCopy,
+  onPaste,
 }: ToolbarProps) {
   const { t } = useI18n();
 
@@ -58,6 +80,56 @@ export function Toolbar({
       </div>
 
       <div className="toolbar-actions">
+        <div className="toolbar-group" role="group" aria-label={t('toolbar.editHistoryAria')}>
+          <button
+            type="button"
+            className="tool-icon-btn"
+            onClick={onUndo}
+            disabled={!canUndo}
+            aria-label={t('toolbar.undo')}
+            title={t('toolbar.undo')}
+          >
+            <Undo2 size={17} />
+          </button>
+          <button
+            type="button"
+            className="tool-icon-btn"
+            onClick={onRedo}
+            disabled={!canRedo}
+            aria-label={t('toolbar.redo')}
+            title={t('toolbar.redo')}
+          >
+            <Redo2 size={17} />
+          </button>
+        </div>
+
+        <span className="toolbar-divider" aria-hidden="true" />
+
+        <div className="toolbar-group" role="group" aria-label={t('toolbar.clipboardAria')}>
+          <button
+            type="button"
+            className="tool-icon-btn"
+            onClick={onCopy}
+            disabled={!canCopy}
+            aria-label={t('toolbar.copy')}
+            title={t('toolbar.copy')}
+          >
+            <Copy size={16} />
+          </button>
+          <button
+            type="button"
+            className="tool-icon-btn"
+            onClick={onPaste}
+            disabled={!canPaste}
+            aria-label={t('toolbar.paste')}
+            title={t('toolbar.paste')}
+          >
+            <Paste size={16} />
+          </button>
+        </div>
+
+        <span className="toolbar-divider" aria-hidden="true" />
+
         <button type="button" className="btn btn-ghost" onClick={onOpenTemplates}>
           <Grid size={16} />
           <span className="btn-label">{t('toolbar.templates')}</span>

@@ -13,7 +13,13 @@ import type {
 import { useI18n } from '../i18n';
 import { mcbName, projectDisplayName } from '../i18n/display';
 import {
+  buildBomTable,
+  downloadBomCsv,
+  downloadBomXlsx,
+} from '../utils/exportBom';
+import {
   CircleCheck,
+  Download,
   FuseBox,
   WarningTriangle,
   XCircle,
@@ -98,6 +104,8 @@ export function ReportView({ project, analysis }: ReportViewProps) {
         });
     }
   });
+
+  const bomTable = buildBomTable(project, locale, t, formatNumber);
 
   const statusIcon =
     analysis.status === 'pass' ? (
@@ -368,7 +376,35 @@ export function ReportView({ project, analysis }: ReportViewProps) {
         </section>
 
         <section className="report-section">
-          <h2>{t('report.section.materials')}</h2>
+          <div className="report-section-head">
+            <h2>{t('report.section.materials')}</h2>
+            <div className="report-export no-print">
+              <button
+                type="button"
+                className="report-export-btn"
+                disabled={devices.length === 0}
+                aria-label={t('report.exportCsv')}
+                title={t('report.exportCsv')}
+                onClick={() => downloadBomCsv(bomTable, projectName)}
+              >
+                <Download size={14} />
+                CSV
+              </button>
+              <button
+                type="button"
+                className="report-export-btn"
+                disabled={devices.length === 0}
+                aria-label={t('report.exportExcel')}
+                title={t('report.exportExcel')}
+                onClick={() =>
+                  downloadBomXlsx(bomTable, t('export.sheetName'), projectName)
+                }
+              >
+                <Download size={14} />
+                Excel
+              </button>
+            </div>
+          </div>
           {devices.length === 0 ? (
             <p className="report-empty">{t('report.bom.empty')}</p>
           ) : (

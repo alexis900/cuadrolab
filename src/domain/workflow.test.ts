@@ -14,6 +14,7 @@ import {
   duplicateDevice,
   duplicateProject,
   nextMcbCode,
+  pasteDevice,
   removeDevice,
   setCircuitRcd,
 } from './operations';
@@ -185,6 +186,43 @@ describe('layout and device operations', () => {
       expect(getMcbs(reassigned.project)[0]!.rcdId).toBe(getRcds(item)[1]!.id);
     }
     expect(setCircuitRcd(item, 'missing', null)).toEqual({ ok: false, error: 'notFound' });
+  });
+
+  it('pastes clipboard devices with new codes and re-assigns missing RCD references', () => {
+    const source = project();
+    const c1 = mcbsOf(source).find((mcb) => mcb.code === 'C1')!;
+    const rcd1 = getRcds(source)[0]!;
+
+    const sameProject = pasteDevice(source, c1);
+    expect(sameProject.ok).toBe(true);
+    if (!sameProject.ok) return;
+    expect(sameProject.device).toMatchObject({
+      type: 'mcb',
+      code: 'C12',
+      power: c1.power,
+      length: c1.length,
+      rcdId: rcd1.id,
+    });
+    expect(sameProject.device.id).not.toBe(c1.id);
+    expect(sameProject.project.devices).toHaveLength(source.devices.length + 1);
+
+    // Pasting into an empty project without RCDs drops the dangling reference.
+    const empty = blank();
+    const withoutRcd = pasteDevice(empty, c1);
+    expect(withoutRcd.ok).toBe(true);
+    if (!withoutRcd.ok) return;
+    expect(withoutRcd.device.type === 'mcb' && withoutRcd.device.rcdId).toBeNull();
+
+    // With an RCD available in the destination, the circuit is assigned to it.
+    const withRcd = addDevice(empty, 'rcd');
+    expect(withRcd.ok).toBe(true);
+    if (!withRcd.ok) return;
+    const pasted = pasteDevice(withRcd.project, c1);
+    expect(pasted.ok).toBe(true);
+    if (!pasted.ok) return;
+    const newRcd = getRcds(withRcd.project)[0]!;
+    expect(pasted.device.type === 'mcb' ? pasted.device.rcdId : null).toBe(newRcd.id);
+    expect(pasted.project.devices).toHaveLength(2);
   });
 
   it('applies settings and blocks shrinking the enclosure when rows are in use', () => {

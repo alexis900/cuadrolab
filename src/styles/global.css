@@ -661,6 +661,64 @@ svg {
   flex: 0 0 auto;
 }
 
+.toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.toolbar-divider {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 22px;
+  margin: 0 3px;
+  background: var(--line);
+}
+
+.tool-icon-btn {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.tool-icon-btn:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.tool-icon-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1200px) {
+  .view-tab {
+    gap: 6px;
+    padding: 0 9px;
+    font-size: 12.4px;
+  }
+
+  .toolbar-actions {
+    gap: 3px;
+  }
+
+  .toolbar-divider {
+    margin: 0 1px;
+  }
+
+  .toolbar-actions .btn-ghost .btn-label {
+    display: none;
+  }
+}
+
 /* --------------------------------------------------------------------------
    Buttons
    -------------------------------------------------------------------------- */
@@ -1994,6 +2052,21 @@ select.input {
 
 .statusbar-standard svg {
   color: var(--teal);
+}
+
+.statusbar-offline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.offline-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber);
 }
 
 /* --------------------------------------------------------------------------

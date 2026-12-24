@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { clamp, deviceModules } from '../domain/calc';
 import { deviceIssues } from '../domain/compliance';
 import { MODULES_PER_ROW, rowsForEnclosure } from '../domain/rebt';
@@ -7,6 +16,11 @@ import type { Analysis, Device, DeviceType, Project } from '../domain/types';
 import { useI18n } from '../i18n';
 import { DeviceCard } from './DeviceCard';
 import { DEVICE_DRAG_MIME, MOVE_DRAG_MIME } from './dragTypes';
+import { Plus, Refresh } from './IconMCP';
+
+const ZOOM_MIN = 0.6;
+const ZOOM_MAX = 1.5;
+const ZOOM_STEP = 0.1;
 
 interface EnclosureViewProps {
   project: Project;
@@ -53,12 +67,61 @@ export function EnclosureView({
   onDeleteDevice,
   onDuplicateDevice,
 }: EnclosureViewProps) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const [dragging, setDragging] = useState<DraggingState | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [panning, setPanning] = useState(false);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const panRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    left: number;
+    top: number;
+  } | null>(null);
 
   const rows = rowsForEnclosure(project.enclosureModules);
   const issues = useMemo(() => deviceIssues(analysis), [analysis]);
+
+  const changeZoom = (delta: number) => {
+    setZoom((current) =>
+      Math.round(clamp(current + delta, ZOOM_MIN, ZOOM_MAX) * 10) / 10,
+    );
+  };
+
+  const handlePanStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'touch' || event.button !== 0) return;
+    const viewport = viewportRef.current;
+    if (!viewport || event.target !== event.currentTarget) return;
+    panRef.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      left: viewport.scrollLeft,
+      top: viewport.scrollTop,
+    };
+    viewport.setPointerCapture(event.pointerId);
+    setPanning(true);
+  };
+
+  const handlePanMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const pan = panRef.current;
+    const viewport = viewportRef.current;
+    if (!pan || !viewport) return;
+    viewport.scrollLeft = pan.left - (event.clientX - pan.x);
+    viewport.scrollTop = pan.top - (event.clientY - pan.y);
+  };
+
+  const handlePanEnd = () => {
+    const pan = panRef.current;
+    const viewport = viewportRef.current;
+    if (pan && viewport?.hasPointerCapture(pan.pointerId)) {
+      viewport.releasePointerCapture(pan.pointerId);
+    }
+    panRef.current = null;
+    setPanning(false);
+  };
 
   useEffect(() => {
     const clear = () => {
@@ -179,6 +242,7 @@ export function EnclosureView({
   return (
     <div
       className={`board-canvas${mode === 'simulation' ? ' is-simulation' : ''}`}
+      style={{ '--board-rows': String(rows) } as CSSProperties}
       role="region"
       aria-label={t('a11y.board')}
     >
@@ -193,7 +257,20 @@ export function EnclosureView({
         {project.ipRating} · {project.ikRating}
       </span>
 
-      <div className="enclosure">
+      <div
+        ref={viewportRef}
+        className={`board-viewport${panning ? ' is-panning' : ''}`}
+        title={t('board.panHint')}
+        onPointerDown={handlePanStart}
+        onPointerMove={handlePanMove}
+        onPointerUp={handlePanEnd}
+        onPointerCancel={handlePanEnd}
+      >
+        <div
+          className="board-stage"
+          style={{ '--board-zoom': String(zoom) } as CSSProperties}
+        >
+          <div className="enclosure">
         <div className="enclosure-top">
           <span className="enclosure-screw" aria-hidden="true" />
           <div className="enclosure-title">
@@ -281,6 +358,43 @@ export function EnclosureView({
           <span>{mode === 'simulation' ? t('board.simHint') : t('board.hint')}</span>
           <span className="enclosure-foot-tag">18 mm / M</span>
         </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="zoom-controls" role="group" aria-label={t('board.zoomAria')}>
+        <button
+          type="button"
+          onClick={() => changeZoom(-ZOOM_STEP)}
+          disabled={zoom <= ZOOM_MIN + 0.001}
+          aria-label={t('board.zoomOut')}
+          title={t('board.zoomOut')}
+        >
+          <span aria-hidden="true">−</span>
+        </button>
+        <span className="zoom-value" aria-live="polite">
+          {formatNumber(Math.round(zoom * 100))} %
+        </span>
+        <button
+          type="button"
+          onClick={() => changeZoom(ZOOM_STEP)}
+          disabled={zoom >= ZOOM_MAX - 0.001}
+          aria-label={t('board.zoomIn')}
+          title={t('board.zoomIn')}
+        >
+          <Plus size={14} />
+        </button>
+        <span className="zoom-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="zoom-reset"
+          onClick={() => setZoom(1)}
+          disabled={Math.abs(zoom - 1) < 0.001}
+          aria-label={t('board.zoomReset')}
+          title={t('board.zoomReset')}
+        >
+          <Refresh size={13} />
+        </button>
       </div>
     </div>
   );

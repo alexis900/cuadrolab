@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { calculateCircuit, getMcbs, getRcds } from '../domain/calc';
 import type {
   ContactorDevice,
@@ -11,7 +11,11 @@ import type {
 } from '../domain/types';
 import { useI18n } from '../i18n';
 import { mcbName, projectDisplayName } from '../i18n/display';
-import { Hierarchy } from './IconMCP';
+import {
+  downloadUnifilarPng,
+  downloadUnifilarSvg,
+} from '../utils/exportUnifilar';
+import { Download, Hierarchy } from './IconMCP';
 
 interface UnifilarViewProps {
   project: Project;
@@ -71,6 +75,32 @@ export function UnifilarView({ project, onGoToDesign }: UnifilarViewProps) {
   const gridId = useId().replace(/:/g, '');
   const projectName = projectDisplayName(project, locale, t);
   const hasDevices = project.devices.length > 0;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [exporting, setExporting] = useState<'svg' | 'png' | null>(null);
+
+  const handleExportSvg = async () => {
+    if (!svgRef.current || exporting) return;
+    setExporting('svg');
+    try {
+      await downloadUnifilarSvg(svgRef.current, projectName);
+    } catch (error) {
+      console.error('SVG export failed', error);
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const handleExportPng = async () => {
+    if (!svgRef.current || exporting) return;
+    setExporting('png');
+    try {
+      await downloadUnifilarPng(svgRef.current, projectName);
+    } catch (error) {
+      console.error('PNG export failed', error);
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const geometry = useMemo(() => {
     const rcds = byPosition(getRcds(project));
@@ -199,9 +229,37 @@ export function UnifilarView({ project, onGoToDesign }: UnifilarViewProps) {
           <h2>{t('rebt.sim.sheetTitle')}</h2>
         </div>
       </div>
-      <div className="sheet-head-meta">
-        <span>{formatDate(project.updatedAt, { dateStyle: 'medium' })}</span>
-        <span>{t('rebt.sim.titleBlockStandardValue')}</span>
+      <div className="sheet-head-right">
+        <div className="sheet-head-meta">
+          <span>{formatDate(project.updatedAt, { dateStyle: 'medium' })}</span>
+          <span>{t('rebt.sim.titleBlockStandardValue')}</span>
+        </div>
+        {hasDevices ? (
+          <div className="sheet-export no-print">
+            <button
+              type="button"
+              className="sheet-export-btn"
+              onClick={handleExportSvg}
+              disabled={exporting !== null}
+              aria-label={t('rebt.sim.exportSvg')}
+              title={t('rebt.sim.exportSvg')}
+            >
+              <Download size={13} />
+              SVG
+            </button>
+            <button
+              type="button"
+              className="sheet-export-btn"
+              onClick={handleExportPng}
+              disabled={exporting !== null}
+              aria-label={t('rebt.sim.exportPng')}
+              title={t('rebt.sim.exportPng')}
+            >
+              <Download size={13} />
+              PNG
+            </button>
+          </div>
+        ) : null}
       </div>
     </header>
   );
@@ -237,6 +295,7 @@ export function UnifilarView({ project, onGoToDesign }: UnifilarViewProps) {
 
         <div className="diagram-scroll">
           <svg
+            ref={svgRef}
             className="unifilar-svg"
             viewBox={`0 0 ${width} ${height}`}
             width={width}

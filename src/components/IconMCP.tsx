@@ -420,3 +420,79 @@ export function Layers({ size = 24, ...props }: IconProps) {
     </svg>
   )
 }
+
+export function Undo2({ size = 24, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="0.833" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <g>
+        <path d="M13.625 11.75 A5.5 5.5 0 0 0 4.25 7.5 L2.75 9" />
+        <path d="M2.75 4.75 L2.75 9 L7 9" />
+      </g>
+    </svg>
+  )
+}
+
+export function Redo2({ size = 24, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="0.833" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <g>
+        <path d="M2.375 11.75 A5.5 5.5 0 0 1 11.75 7.5 L13.25 9" />
+        <path d="M13.25 4.75 L13.25 9 L9 9" />
+      </g>
+    </svg>
+  )
+}
+
+export function Paste({ size = 24, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="0.833" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <g>
+        <path d="M6 13.25 L4.25 13.25 C3.284 13.25 2.5 12.466 2.5 11.5 L2.5 4.25 C2.5 3.56 3.06 3 3.75 3 L5 3 L5 4.25 L9 4.25 L9 3 L10.5 3 C11.052 3 11.5 3.448 11.5 4 L11.5 5" />
+        <rect x="5" y="1.75" width="4" height="2.5" rx="0.8" />
+        <path d="M9.25 7.25 L11.75 7.25 L13.75 9.25 L13.75 13 C13.75 13.552 13.302 14 12.75 14 L9.25 14 C8.698 14 8.25 13.552 8.25 13 L8.25 8.25 C8.25 7.698 8.698 7.25 9.25 7.25 Z" />
+        <line x1="10" y1="11" x2="12" y2="11" />
+      </g>
+    </svg>
+  )
+}
+
+export function Tag({ size = 24, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="0.833" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <g>
+        <path d="M4.25 2.25 L7.172 2.25 C7.702 2.25 8.211 2.461 8.586 2.836 L12.336 6.586 C13.117 7.367 13.117 8.633 12.336 9.414 L9.414 12.336 C8.633 13.117 7.367 13.117 6.586 12.336 L2.836 8.586 C2.461 8.211 2.25 7.702 2.25 7.172 L2.25 4.25 C2.25 3.145 3.145 2.25 4.25 2.25 Z" />
+        <circle cx="5.5" cy="5.5" r="0.55" fill="currentColor" stroke="none" />
+      </g>
+    </svg>
+  )
+}
+
+export function QrCode({ size = 24, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="0.833" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <g>
+        <rect x="2.25" y="2.25" width="4.5" height="4.5" rx="0.8" />
+        <rect x="9.25" y="2.25" width="4.5" height="4.5" rx="0.8" />
+        <rect x="2.25" y="9.25" width="4.5" height="4.5" rx="0.8" />
+        <circle cx="10.25" cy="10.25" r="0.55" fill="currentColor" stroke="none" />
+        <circle cx="12.75" cy="10.25" r="0.55" fill="currentColor" stroke="none" />
+        <circle cx="10.25" cy="12.75" r="0.55" fill="currentColor" stroke="none" />
+        <circle cx="12.75" cy="12.75" r="0.55" fill="currentColor" stroke="none" />
+      </g>
+    </svg>
+  )
+}
+
+export function ImageDown({ size = 24, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="0.833" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <g>
+        <path d="M14 7.5 L14 4.75 C14 3.645 13.105 2.75 12 2.75 L4 2.75 C2.895 2.75 2 3.645 2 4.75 L2 11.25 C2 12.355 2.895 13.25 4 13.25 L7.5 13.25" />
+        <circle cx="10.25" cy="6" r="1.25" />
+        <path d="M2.25 12.25 L5.25 9.25 L7.5 11.5" />
+        <line x1="11.75" y1="9.75" x2="11.75" y2="13.75" />
+        <path d="M9.75 11.75 L11.75 13.75 L13.75 11.75" />
+      </g>
+    </svg>
+  )
+}

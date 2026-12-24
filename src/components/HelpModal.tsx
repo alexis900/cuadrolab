@@ -25,6 +25,8 @@ const SHORTCUTS = [
   'help.shortcutMove',
   'help.shortcutDelete',
   'help.shortcutDuplicate',
+  'help.shortcutCopyPaste',
+  'help.shortcutUndo',
   'help.shortcutSim',
 ] as const;
 

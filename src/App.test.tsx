@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import App from './App';
+import { encodeProjectLink } from './domain/deepLink';
+import { createProjectFromTemplate } from './domain/templates';
 import { I18nProvider } from './i18n';
 
 function renderApp(locale: 'es' | 'en' = 'es') {
@@ -231,6 +233,146 @@ describe('CuadroLab application', () => {
     await user.click(screen.getByRole('button', { name: 'Nominal 100 %' }));
     expect(screen.getByText('9 de 9 circuitos con carga')).toBeInTheDocument();
     expect(screen.getByText('9200 W')).toBeInTheDocument();
+  });
+
+  it('undoes, redoes, copies and pastes devices with toolbar and keyboard shortcuts', async () => {
+    const { user } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+
+    expect(screen.getByRole('button', { name: 'Deshacer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Rehacer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Pegar dispositivo' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: /^C1 · Alumbrado,/ }));
+    await user.click(screen.getByRole('button', { name: 'Copiar dispositivo' }));
+    expect(screen.getByText('Dispositivo copiado. Pulsa Pegar o Ctrl+V.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pegar dispositivo' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Pegar dispositivo' }));
+    expect(
+      await screen.findByRole('heading', { name: 'C12 · Auxiliares adicionales' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^C\d+ · / })).toHaveLength(10);
+
+    await user.click(screen.getByRole('button', { name: 'Deshacer' }));
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: /^C\d+ · / })).toHaveLength(9),
+    );
+    expect(screen.queryByRole('heading', { name: 'C12 · Auxiliares adicionales' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Rehacer' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Rehacer' }));
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: /^C\d+ · / })).toHaveLength(10),
+    );
+
+    // Keyboard copy/paste of another circuit, then keyboard undo/redo.
+    await user.click(screen.getByRole('button', { name: /^C2 · Tomas de uso general,/ }));
+    await user.keyboard('{Control>}c{/Control}');
+    await user.keyboard('{Control>}v{/Control}');
+    expect(
+      await screen.findByRole('heading', { name: 'C13 · Circuito adicional' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^C\d+ · / })).toHaveLength(11);
+
+    await user.keyboard('{Control>}z{/Control}');
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: /^C\d+ · / })).toHaveLength(10),
+    );
+    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: /^C\d+ · / })).toHaveLength(11),
+    );
+    // Editing shortcuts must not hijack typing in form fields.
+    await user.click(screen.getByRole('button', { name: /^C13 · / }));
+    const nameInput = await screen.findByLabelText(/Nombre del circuito/);
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Cocina');
+    expect(nameInput).toHaveValue('Cocina');
+    expect(
+      screen.getByRole('button', { name: 'Cambiar de proyecto' }),
+    ).toHaveTextContent('Vivienda · Grado elevado');
+  });
+
+  it('zooms the board with the zoom controls', async () => {
+    const { user, container } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+    const zoomValue = () => container.querySelector('.zoom-value')?.textContent;
+    expect(zoomValue()).toBe('100 %');
+    expect(screen.getByRole('button', { name: 'Restablecer zoom al 100 %' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Acercar' }));
+    await user.click(screen.getByRole('button', { name: 'Acercar' }));
+    expect(zoomValue()).toBe('120 %');
+    expect(screen.getByRole('button', { name: 'Restablecer zoom al 100 %' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Alejar' }));
+    expect(zoomValue()).toBe('110 %');
+
+    await user.click(screen.getByRole('button', { name: 'Restablecer zoom al 100 %' }));
+    expect(zoomValue()).toBe('100 %');
+    expect(screen.getByRole('button', { name: 'Restablecer zoom al 100 %' })).toBeDisabled();
+  });
+
+  it('renders printable labels and switches the QR target between project and report', async () => {
+    const { user } = renderApp();
+    await screen.findByRole('heading', { level: 1, name: /Cuadro general/ });
+
+    await user.click(screen.getByRole('tab', { name: 'Etiquetas' }));
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Etiquetas del cuadro' }),
+    ).toBeInTheDocument();
+    const qrImages = document.querySelectorAll<HTMLImageElement>('.label-qr img');
+    expect(qrImages).toHaveLength(13);
+    const firstLink = qrImages[0]!.getAttribute('data-qr-link') ?? '';
+    expect(firstLink.startsWith(`${window.location.origin}/#project=`)).toBe(true);
+    expect(firstLink.length).toBeLessThan(700);
+    expect(qrImages[0]!.getAttribute('data-qr-target')).toBe('project');
+    expect(qrImages[0]!.src.startsWith('data:image/svg+xml')).toBe(true);
+    expect(screen.getByRole('heading', { name: 'C1 · Alumbrado' })).toBeInTheDocument();
+    expect(screen.getAllByText('10 A · curva C · 1,5 mm² · 2P').length).toBeGreaterThan(0);
+
+    const targetGroup = screen.getByRole('group', { name: 'Destino del código QR' });
+    await user.click(within(targetGroup).getByRole('button', { name: 'Memoria' }));
+    await waitFor(() => {
+      const updated = document.querySelector<HTMLImageElement>('.label-qr img');
+      expect(updated?.getAttribute('data-qr-target')).toBe('report');
+      expect(updated?.getAttribute('data-qr-link')).toContain('/#report=');
+    });
+    expect(screen.getAllByText('Abrir memoria')).toHaveLength(13);
+    expect(screen.getByRole('button', { name: 'Imprimir etiquetas' })).toBeInTheDocument();
+  });
+
+  it('imports a project from a QR deep link and opens the report or the prototype', async () => {
+    const source = createProjectFromTemplate('basic', new Date('2026-05-01T09:00:00.000Z'));
+    source.name = 'Cuadro importado';
+    delete source.nameKey;
+    const reportLink = encodeProjectLink(source, 'report', 'http://localhost/');
+    window.location.hash = reportLink.slice(reportLink.indexOf('#'));
+    renderApp();
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Memoria técnica del cuadro eléctrico',
+      }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('Proyecto abierto desde el enlace del QR.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cambiar de proyecto' })).toHaveTextContent(
+      'Cuadro importado',
+    );
+    expect(window.location.hash).toBe('');
+    expect(screen.getByText(/Cuadro importado · Generado el/)).toBeInTheDocument();
+  });
+
+  it('rejects a corrupted QR deep link and cleans the URL', async () => {
+    window.location.hash = '#project=broken';
+    renderApp();
+    expect(await screen.findByText('El enlace del QR no es válido.')).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Cuadro general de mando y protección' }),
+    ).toBeInTheDocument();
   });
 
   it('renders the single-line diagram and the report', async () => {

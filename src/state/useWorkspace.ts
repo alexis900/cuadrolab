@@ -5,6 +5,7 @@ import {
   applySettings,
   duplicateDevice as duplicateDeviceOp,
   duplicateProject,
+  pasteDevice as pasteDeviceOp,
   removeDevice as removeDeviceOp,
   setCircuitRcd as setCircuitRcdOp,
   type AddDeviceResult,
@@ -45,6 +46,14 @@ import type {
 
 export type SaveState = 'saved' | 'saving';
 
+const MAX_HISTORY = 60;
+
+interface WorkspaceHistory {
+  past: StoredWorkspace[];
+  present: StoredWorkspace;
+  future: StoredWorkspace[];
+}
+
 function loadStoredWorkspace(): StoredWorkspace | null {
   try {
     const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
@@ -75,6 +84,10 @@ export interface WorkspaceApi {
   activeProjectId: string;
   saveState: SaveState;
   simEvents: SimEvent[];
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
   selectProject: (projectId: string) => void;
   addProject: (project: Project) => void;
   duplicateActiveProject: (newName: string) => Project | null;
@@ -84,6 +97,7 @@ export interface WorkspaceApi {
   addDevice: (type: DeviceType) => AddDeviceResult;
   addDeviceAt: (type: DeviceType, rail: number, desiredSlot: number) => AddDeviceResult;
   duplicateDevice: (deviceId: string) => AddDeviceResult;
+  pasteDevice: (source: Device) => AddDeviceResult;
   removeDevice: (deviceId: string) => OperationResult;
   updateDevice: (device: Device) => LayoutResult;
   moveDevice: (deviceId: string, rail: number, slot: number) => LayoutResult;
@@ -101,10 +115,16 @@ export function useWorkspace(): WorkspaceApi {
   const initialRef = useRef<StoredWorkspace | null>(null);
   if (initialRef.current === null) initialRef.current = initialWorkspace();
 
-  const [workspace, setWorkspace] = useState<StoredWorkspace>(initialRef.current);
+  const [history, setHistory] = useState<WorkspaceHistory>(() => ({
+    past: [],
+    present: initialRef.current!,
+    future: [],
+  }));
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [simEvents, setSimEvents] = useState<SimEvent[]>([]);
   const saveTimer = useRef<number | null>(null);
+
+  const workspace = history.present;
 
   useEffect(() => {
     try {
@@ -130,42 +150,95 @@ export function useWorkspace(): WorkspaceApi {
 
   const clearSimEvents = useCallback(() => setSimEvents([]), []);
 
-  const replaceProject = useCallback((project: Project) => {
-    setWorkspace((current) => ({
-      ...current,
-      projects: current.projects.map((item) => (item.id === project.id ? project : item)),
-    }));
+  /** Replaces one project in the present workspace. */
+  const commitProject = useCallback((project: Project, recordHistory = true) => {
+    setHistory((prev) => {
+      if (!prev.present.projects.some((item) => item.id === project.id)) return prev;
+      const next: StoredWorkspace = {
+        ...prev.present,
+        projects: prev.present.projects.map((item) => (item.id === project.id ? project : item)),
+      };
+      if (!recordHistory) return { ...prev, present: next, future: [] };
+      return {
+        past: [...prev.past, prev.present].slice(-MAX_HISTORY),
+        present: next,
+        future: [],
+      };
+    });
   }, []);
 
-  const updateActive = useCallback(
-    (updater: (project: Project) => Project) => {
-      setWorkspace((current) => {
-        const active = latestProject(current);
-        const updated = updater(active);
-        return {
-          ...current,
-          projects: current.projects.map((item) => (item.id === active.id ? updated : item)),
-        };
-      });
-    },
-    [],
+  const replaceProject = useCallback(
+    (project: Project) => commitProject(project, true),
+    [commitProject],
   );
+
+  /** Updates the active project with an undoable history entry. */
+  const updateActive = useCallback((updater: (project: Project) => Project) => {
+    setHistory((prev) => {
+      const active = latestProject(prev.present);
+      const updated = updater(active);
+      if (updated === active) return prev;
+      const next: StoredWorkspace = {
+        ...prev.present,
+        projects: prev.present.projects.map((item) => (item.id === active.id ? updated : item)),
+      };
+      return {
+        past: [...prev.past, prev.present].slice(-MAX_HISTORY),
+        present: next,
+        future: [],
+      };
+    });
+  }, []);
+
+  const undo = useCallback(() => {
+    setHistory((prev) => {
+      if (prev.past.length === 0) return prev;
+      const previous = prev.past[prev.past.length - 1]!;
+      return {
+        past: prev.past.slice(0, -1),
+        present: previous,
+        future: [prev.present, ...prev.future].slice(0, MAX_HISTORY),
+      };
+    });
+    setSimEvents([]);
+  }, []);
+
+  const redo = useCallback(() => {
+    setHistory((prev) => {
+      if (prev.future.length === 0) return prev;
+      const next = prev.future[0]!;
+      return {
+        past: [...prev.past, prev.present].slice(-MAX_HISTORY),
+        present: next,
+        future: prev.future.slice(1),
+      };
+    });
+    setSimEvents([]);
+  }, []);
 
   const selectProject = useCallback((projectId: string) => {
     setSimEvents([]);
-    setWorkspace((current) =>
-      current.projects.some((project) => project.id === projectId)
-        ? { ...current, activeProjectId: projectId }
-        : current,
+    setHistory((prev) =>
+      prev.present.projects.some((project) => project.id === projectId)
+        ? {
+            past: [],
+            present: { ...prev.present, activeProjectId: projectId },
+            future: [],
+          }
+        : prev,
     );
   }, []);
 
   const addProject = useCallback((project: Project) => {
     setSimEvents([]);
-    setWorkspace((current) => ({
-      ...current,
-      projects: [project, ...current.projects].slice(0, MAX_PROJECTS),
-      activeProjectId: project.id,
+    setHistory((prev) => ({
+      past: [],
+      present: {
+        ...prev.present,
+        projects: [project, ...prev.present.projects].slice(0, MAX_PROJECTS),
+        activeProjectId: project.id,
+      },
+      future: [],
     }));
   }, []);
 
@@ -190,7 +263,11 @@ export function useWorkspace(): WorkspaceApi {
           ? remaining[0]!.id
           : workspace.activeProjectId;
       setSimEvents([]);
-      setWorkspace({ ...workspace, projects: remaining, activeProjectId });
+      setHistory((prev) => ({
+        past: [],
+        present: { ...prev.present, projects: remaining, activeProjectId },
+        future: [],
+      }));
       return true;
     },
     [workspace],
@@ -249,6 +326,19 @@ export function useWorkspace(): WorkspaceApi {
     (deviceId: string): AddDeviceResult => {
       const current = latestProject(workspace);
       const result = duplicateDeviceOp(current, deviceId);
+      if (result.ok) {
+        replaceProject(result.project);
+        setSimEvents([]);
+      }
+      return result;
+    },
+    [workspace, replaceProject],
+  );
+
+  const pasteDevice = useCallback(
+    (source: Device): AddDeviceResult => {
+      const current = latestProject(workspace);
+      const result = pasteDeviceOp(current, source);
       if (result.ok) {
         replaceProject(result.project);
         setSimEvents([]);
@@ -327,7 +417,7 @@ export function useWorkspace(): WorkspaceApi {
     (action: SimulationAction): SimulationResult => {
       const current = latestProject(workspace);
       const result = applySimulationAction(current, action);
-      replaceProject(result.project);
+      commitProject(result.project, false);
       if (action.type === 'reset') {
         setSimEvents(result.events);
       } else if (result.events.length > 0) {
@@ -335,7 +425,7 @@ export function useWorkspace(): WorkspaceApi {
       }
       return result;
     },
-    [workspace, replaceProject],
+    [workspace, commitProject],
   );
 
   const setSimulatedPower = useCallback(
@@ -372,6 +462,10 @@ export function useWorkspace(): WorkspaceApi {
     activeProjectId: workspace.activeProjectId,
     saveState,
     simEvents,
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    undo,
+    redo,
     selectProject,
     addProject,
     duplicateActiveProject,
@@ -381,6 +475,7 @@ export function useWorkspace(): WorkspaceApi {
     addDevice,
     addDeviceAt,
     duplicateDevice,
+    pasteDevice,
     removeDevice,
     updateDevice,
     moveDevice,
